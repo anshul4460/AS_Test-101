@@ -1,0 +1,118 @@
+// Paplooed server: serves the game page and holds the deck, so no player can see another's cards.
+import http from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { randomBytes, randomInt } from 'node:crypto';
+import { WebSocketServer } from 'ws';
+import { Room } from './public/room.js';
+
+const PORT = Number(process.env.PORT) || 3000;
+const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8' };
+const FILES = new Set(['index.html', 'style.css', 'app.js', 'rules.js', 'preview.html', 'preview.js', 'room.js', 'game.js']);
+const rooms = new Map();
+const sockets = new Map(); // "CODE:playerId" -> socket
+
+const server = http.createServer(async (req, res) => {
+  const path = new URL(req.url, 'http://x').pathname;
+  if (path === '/health') { res.end('ok'); return; }
+  const file = path === '/' ? 'index.html' : path.slice(1);
+  if (!FILES.has(file)) { res.writeHead(404); res.end('Not found'); return; }
+  try {
+    const body = await readFile(new URL(`./public/${file}`, import.meta.url));
+    res.writeHead(200, { 'content-type': TYPES[file.split('.').pop()], 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' });
+    res.end(body);
+  } catch {
+    res.writeHead(500);
+    res.end('Could not read the file');
+  }
+});
+
+const rnd = () => randomInt(0, 2 ** 32) / 2 ** 32;
+const newId = () => randomBytes(9).toString('base64url');
+function newCode() {
+  const abc = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  let code;
+  do code = Array.from({ length: 6 }, () => abc[randomInt(abc.length)]).join('');
+  while (rooms.has(code));
+  return code;
+}
+
+const wss = new WebSocketServer({ server, maxPayload: 8192 });
+wss.on('connection', (ws) => {
+  let room = null;
+  let me = null;
+  let allowance = 30; // simple flood guard, refilled below
+  ws.alive = true;
+  ws.on('pong', () => { ws.alive = true; });
+  ws.refill = () => { allowance = Math.min(30, allowance + 10); };
+  const say = (msg) => ws.readyState === 1 && ws.send(JSON.stringify(msg));
+
+  ws.on('message', (data) => {
+    if (--allowance < 0) return;
+    let m;
+    try { m = JSON.parse(data.toString()); } catch { return; }
+    if (!m || typeof m !== 'object') return;
+    try {
+      if (m.t === 'create' || m.t === 'join') {
+        if (room) return;
+        let target;
+        if (m.t === 'create') {
+          if (rooms.size >= 500) { say({ t: 'error', msg: 'The server is busy. Try again later.' }); return; }
+          const code = newCode();
+          target = new Room({ code, rnd, newId, send: (id, msg) => {
+            const s = sockets.get(`${code}:${id}`);
+            if (s && s.readyState === 1) s.send(JSON.stringify(msg));
+          } });
+        } else {
+          target = rooms.get(String(m.room || '').toUpperCase());
+          if (!target) { say({ t: 'notable', msg: 'No table with that code. It may have closed.' }); return; }
+        }
+        const out = target.join({ name: m.name, token: typeof m.token === 'string' ? m.token : undefined });
+        if (out.error) { say({ t: 'error', msg: out.error }); return; }
+        room = target;
+        me = out.player.id;
+        rooms.set(room.code, room);
+        const key = `${room.code}:${me}`;
+        const old = sockets.get(key);
+        sockets.set(key, ws);
+        if (old && old !== ws) old.close(4000, 'opened elsewhere');
+        say({ t: 'joined', room: room.code, id: me, token: out.player.token });
+        room.broadcast();
+      } else if (room) {
+        room.handle(me, m);
+        if (m.t === 'leave') {
+          sockets.delete(`${room.code}:${me}`);
+          room = null;
+          me = null;
+        }
+      }
+    } catch (err) {
+      console.error(err);
+      say({ t: 'error', msg: 'Something went wrong. Try again.' });
+    }
+  });
+
+  ws.on('close', () => {
+    if (!room || sockets.get(`${room.code}:${me}`) !== ws) return;
+    sockets.delete(`${room.code}:${me}`);
+    room.setOnline(me, false);
+    room.broadcast();
+  });
+});
+
+setInterval(() => {
+  for (const [code, room] of rooms) {
+    room.tick(500);
+    room.idleMs = room.players.some((p) => p.online) ? 0 : (room.idleMs || 0) + 500;
+    if (room.idleMs > 6 * 3600 * 1000) rooms.delete(code);
+  }
+}, 500);
+setInterval(() => { for (const ws of wss.clients) ws.refill?.(); }, 2000);
+setInterval(() => {
+  for (const ws of wss.clients) {
+    if (!ws.alive) { ws.terminate(); continue; }
+    ws.alive = false;
+    ws.ping();
+  }
+}, 20000);
+
+server.listen(PORT, () => console.log(`Paplooed is running on port ${PORT}`));

@@ -1,0 +1,181 @@
+// A table: seats, the running game, the points grid, chat and the offline rules.
+// The server runs one of these per table; the preview runs one inside the browser.
+import { DROP_AFTER_MS, addToLedger } from './rules.js';
+import { newGame, draw, discard, declare, dropOffline, stillIn, view } from './game.js';
+
+export const MAX_PLAYERS = 6;
+export const EMOJI = ['👏', '😂', '😮', '😢', '🔥', '🤔'];
+const clean = (s, max) => String(s ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max);
+
+export class Room {
+  constructor({ code, send, rnd = Math.random, newId, preview = false }) {
+    Object.assign(this, { code, send, rnd, preview });
+    this.newId = newId || (() => Math.random().toString(36).slice(2, 14));
+    this.players = [];
+    this.names = {};
+    this.ledger = {};
+    this.game = null;
+    this.gameNo = 0;
+    this.dealerId = null;
+    this.hostId = null;
+    this.chat = [];
+    this.turnMs = 0;
+    this.turnNo = 0;
+  }
+
+  find(id) { return this.players.find((p) => p.id === id); }
+  playing() { return !!this.game && !this.game.over; }
+
+  join({ name, token, bot = false }) {
+    let p = token && this.players.find((x) => x.token === token);
+    if (!p) {
+      const n = clean(name, 16);
+      if (!n) return { error: 'Enter your name.' };
+      // someone who pressed Leave and comes back under the same name gets their seat and points back
+      p = this.players.find((x) => x.left && x.name === n);
+      if (!p) {
+        if (this.players.length >= MAX_PLAYERS) return { error: 'This table is full (6 players).' };
+        const gone = Object.keys(this.names).find((id) => this.names[id] === n && !this.find(id));
+        p = { id: gone || this.newId(), token: this.newId() + this.newId(), name: n, bot };
+        // two friends with the same name get a number
+        for (let k = 2; !gone && Object.values(this.names).includes(p.name); k++) p.name = `${n.slice(0, 13)} ${k}`;
+        this.players.push(p);
+        this.names[p.id] = p.name;
+      }
+    }
+    p.left = false;
+    p.online = true;
+    p.offlineMs = 0;
+    if (!this.hostId) this.hostId = p.id;
+    return { player: p };
+  }
+
+  setOnline(id, online) {
+    const p = this.find(id);
+    if (!p) return;
+    p.online = online;
+    if (online) p.offlineMs = 0;
+  }
+
+  handle(id, m) {
+    const p = this.find(id);
+    if (!p || !m) return;
+    let res = { ok: true };
+    const g = this.game;
+    if (m.t === 'start') res = this.start(id, m);
+    else if (m.t === 'draw' && g) res = draw(g, id, m.from === 'open' ? 'open' : 'stock');
+    else if (m.t === 'discard' && g) res = discard(g, id, m.card);
+    else if (m.t === 'declare' && g) res = declare(g, id, m.finish, m.groups);
+    else if (m.t === 'say') res = this.say(p, m);
+    else if (m.t === 'remove') res = this.remove(id, m.id);
+    else if (m.t === 'leave') res = this.leave(p);
+    else return;
+    if (res.error) this.send(id, { t: 'error', msg: res.error });
+    else {
+      if (m.t === 'declare' && !res.won) this.send(id, { t: 'error', msg: `Wrong declaration. ${res.why} You are out of this game.` });
+      this.book();
+      this.broadcast();
+    }
+  }
+
+  start(id, m) {
+    if (this.playing()) return { error: 'A game is already running.' };
+    const host = this.find(this.hostId);
+    if (id !== this.hostId && host?.online) return { error: `Only ${host.name} can start the game.` };
+    const seats = this.players.filter((p) => p.online).map((p) => p.id);
+    if (seats.length < 2) return { error: 'You need at least 2 players.' };
+    // random first dealer, then it moves to the next seat
+    const last = seats.indexOf(this.dealerId);
+    let dealer = this.dealerId === null ? Math.floor(this.rnd() * seats.length) : (last + 1) % seats.length;
+    let deck;
+    if (this.preview && m.deck) { deck = m.deck; dealer = seats.length - 1; }
+    this.dealerId = seats[dealer];
+    this.game = newGame({ seats, dealer, rnd: this.rnd, deck });
+    this.gameNo++;
+    this.turnMs = 0;
+    return { ok: true };
+  }
+
+  say(p, m) {
+    const emoji = EMOJI.includes(m.emoji) ? m.emoji : null;
+    const text = emoji || clean(m.text, 80);
+    if (!text) return { error: 'Type a message first.' };
+    this.chat.push({ n: (this.chat.at(-1)?.n || 0) + 1, id: p.id, text });
+    this.chat = this.chat.slice(-20);
+    return { ok: true };
+  }
+
+  remove(by, id) {
+    const p = this.find(id);
+    if (by !== this.hostId || !p || p.online) return { error: 'Only the host can remove someone who is offline.' };
+    if (this.playing() && this.game.seats.includes(id)) return { error: 'Wait until this game ends.' };
+    this.players = this.players.filter((x) => x !== p);
+    return { ok: true };
+  }
+
+  // Leaving mid-game is the same as going offline: the app plays on, then drops the player.
+  leave(p) {
+    if (this.playing() && this.game.seats.includes(p.id)) Object.assign(p, { online: false, left: true });
+    else this.players = this.players.filter((x) => x !== p);
+    if (this.hostId === p.id) this.hostId = this.players.find((x) => x.online && !x.bot)?.id ?? null;
+    return { ok: true };
+  }
+
+  book() {
+    const g = this.game;
+    if (g?.over && !g.booked) {
+      addToLedger(this.ledger, g.transfers);
+      g.booked = true;
+      this.players = this.players.filter((p) => !p.left);
+    }
+  }
+
+  // Called about twice a second. Plays for offline players and drops them after 2.5 minutes.
+  tick(ms) {
+    const host = this.find(this.hostId);
+    if (host && !host.online) {
+      const next = this.players.find((p) => p.online && !p.bot);
+      host.hostAway = (host.hostAway || 0) + ms;
+      if (next && host.hostAway > 60000) { this.hostId = next.id; this.broadcast(); }
+    } else if (host) host.hostAway = 0;
+
+    const g = this.game;
+    if (!this.playing()) return;
+    if (!this.players.some((p) => p.online && !p.bot)) return; // nobody watching: pause
+    let changed = false;
+    for (const id of stillIn(g)) {
+      const p = this.find(id);
+      if (p.online || g.over) continue;
+      p.offlineMs += ms;
+      if (p.offlineMs >= DROP_AFTER_MS) { dropOffline(g, id); changed = true; }
+    }
+    if (g.turnNo !== this.turnNo) { this.turnNo = g.turnNo; this.turnMs = 0; }
+    this.turnMs += ms;
+    const cur = this.find(g.turn);
+    if (!g.over && cur && (cur.bot || !cur.online) && this.turnMs >= (cur.bot ? 1500 : 4000)) {
+      if (g.drawn === null) draw(g, cur.id, 'stock');
+      discard(g, cur.id, g.drawn);
+      changed = true;
+    }
+    if (changed) { this.book(); this.broadcast(); }
+  }
+
+  state(id) {
+    return {
+      t: 'state',
+      room: this.code,
+      you: id,
+      hostId: this.hostId,
+      gameNo: this.gameNo,
+      players: this.players.map((p) => ({ id: p.id, name: p.name, online: !!p.online })),
+      names: this.names,
+      ledger: this.ledger,
+      chat: this.chat,
+      game: this.game ? view(this.game, id) : null,
+    };
+  }
+
+  broadcast() {
+    for (const p of this.players) if (p.online && !p.bot) this.send(p.id, this.state(p.id));
+  }
+}

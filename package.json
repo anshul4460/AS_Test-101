@@ -1,0 +1,15 @@
+{
+  "name": "paplooed",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Online 21-card Paplu for 2 to 6 players",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

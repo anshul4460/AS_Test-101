@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>Paplooed</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Mukta:wght@400;600;700&family=Yatra+One&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+
+  <section id="home" class="screen door">
+    <h1 class="brand">Paplooed</h1>
+    <p>21-card Paplu for 2 to 6 players</p>
+    <div class="stack">
+      <input id="name" maxlength="16" placeholder="Your name" aria-label="Your name" autocomplete="nickname">
+      <button id="create" class="btn gold">Create a table</button>
+      <div class="row">
+        <input id="joincode" maxlength="6" placeholder="Table code" aria-label="Table code" autocapitalize="characters" autocomplete="off">
+        <button id="join" class="btn">Join</button>
+      </div>
+      <p>Points only. No money changes hands in this app.</p>
+    </div>
+  </section>
+
+  <section id="lobby" class="screen door" hidden>
+    <p>Table code</p>
+    <div id="code"></div>
+    <button id="copy" class="btn">Copy invite link</button>
+    <p id="linktext" hidden></p>
+    <ul id="people"></ul>
+    <button id="deal" class="btn gold">Deal</button>
+    <p id="lobbynote"></p>
+    <button id="leave" class="btn">Leave table</button>
+  </section>
+
+  <section id="table" class="screen" hidden>
+    <header id="bar">
+      <span class="brand">Paplooed</span>
+      <div id="values" aria-label="Cut card and value cards"></div>
+      <button id="gridbtn" class="btn">Points</button>
+      <button id="chatbtn" class="btn">Chat</button>
+    </header>
+    <div id="opps"></div>
+    <div id="center">
+      <button id="stock" class="pile" aria-label="Draw from the deck"></button>
+      <button id="open" class="pile" aria-label="Take the open card"></button>
+      <p id="status" role="status"></p>
+    </div>
+    <div id="actions">
+      <span id="tally"></span>
+      <button id="group" class="btn">Group</button>
+      <button id="sort" class="btn">Sort</button>
+      <button id="throw" class="btn">Throw</button>
+      <button id="declare" class="btn gold">Declare</button>
+    </div>
+    <div id="hand" aria-label="Your cards"></div>
+  </section>
+
+</div>
+<div id="sheet" hidden><div id="panel" role="dialog" aria-modal="true"></div></div>
+<div id="toast" role="status" hidden></div>
+<div id="net" hidden>Reconnecting…</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,189 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  classify, checkWin, bestArrangement, valuePoints, points, isWild, addToLedger, netScore, isPure, HAND,
+} from '../public/rules.js';
+import { card, cards, hand } from './helpers.js';
+
+
+const CUT = card('7H', 2); // every 7 is a joker; 8♥ paplu, 7♥ tiplu, 6♥ jhiplu
+
+test('group kinds follow the agreed rules', () => {
+  const kind = (s) => classify(cards(s), CUT);
+  assert.equal(kind('9C 9C 9C'), 'tunnela');
+  assert.equal(kind('AS 2S 3S'), 'pure');
+  assert.equal(kind('QH KH AH'), 'pure');
+  assert.equal(kind('KH AH 2H'), 'none');           // K-A-2 is not a run
+  assert.equal(kind('5C 6C 7C'), 'pure');           // a wild card in its own place stays pure
+  assert.equal(kind('2C 3C 7D'), 'run');            // joker completes it
+  assert.equal(kind('KS KD 7S'), 'set');            // set with a joker
+  assert.equal(kind('KS KD KS'), 'none');           // a set cannot repeat a suit
+  assert.equal(kind('KS KD KC KH'), 'set');
+  assert.equal(kind('KS KD KC KH 7C'), 'none');     // no sets of five
+  assert.equal(kind('2C 4C 7D'), 'run');
+  assert.equal(kind('2C 5C 7D'), 'none');
+  assert.equal(kind('2C 3D 4C'), 'none');
+  assert.equal(kind('4S 5S'), 'none');
+  assert.ok(isPure('tunnela') && isPure('pure') && !isPure('run'));
+});
+
+const WIN = ['AS 2S 3S', '10H JH QH', '4D 5D 6D', '9C 9C 9C', 'KS KD 7S', '8H 8C 8D', '2C 3C 7D'];
+
+test('a hand with 3 or more pure sequences and everything grouped wins', () => {
+  const h = hand(...WIN);
+  assert.equal(h.all.length, HAND);
+  assert.deepEqual(checkWin(h.all, h.groups, CUT), { ok: true, by: 'sequences' });
+  assert.equal(bestArrangement(h.all, CUT).points, 0);
+});
+
+test('only two pure sequences is a wrong declaration', () => {
+  const h = hand('AS 2S 3S', '10H JH QH', '4D 5D 7C', '9C 9S 9D', 'KS KD 7S', '8H 8C 8D', '2C 3C 7D');
+  const res = checkWin(h.all, h.groups, CUT);
+  assert.equal(res.ok, false);
+  assert.match(res.why, /3 pure/);
+});
+
+test('one card left over is a wrong declaration', () => {
+  const h = hand('AS 2S 3S', '10H JH QH', '4D 5D 6D', '9C 9C 9C', 'KS KD 7S', '8H 8C 8D', '2C 3C', '4H');
+  assert.equal(checkWin(h.all, h.groups, CUT).ok, false);
+});
+
+test('8 identical pairs win whatever the other 5 cards are', () => {
+  const h = cards('2S 2S 4H 4H 6D 6D 9C 9C JS JS QD QD KH KH AC AC 3S 5H 8D 10C QS');
+  assert.equal(h.length, HAND);
+  assert.deepEqual(checkWin(h, [h], CUT), { ok: true, by: 'pairs' });
+  const seven = cards('2S 2S 4H 4H 6D 6D 9C 9C JS JS QD QD KH KH AC 3S 5H 8D 10C QS 4C');
+  assert.equal(checkWin(seven, [seven], CUT).ok, false);
+});
+
+test('a losing hand without pure sequences counts every card, up to 130', () => {
+  // every other rank, so no three cards of a suit run together
+  const h = cards('KS KD KC KH JS JD JC JH 9S 9D 9C 9H 5S 5D 5C 5H 3S 3D 3C 3H AS');
+  assert.equal(bestArrangement(h, CUT).points, 130);
+});
+
+test('with one pure sequence, only that sequence is free', () => {
+  const h = cards('AS 2S 3S 6S 9S 2D 4D 6D 9D 2C 4C 6C 9C 2H 4H 9H 4D 4C 9S 9D 9C');
+  const all = h.reduce((n, c) => n + points(c, CUT), 0);
+  assert.equal(all, 122);
+  assert.equal(bestArrangement(h, CUT).points, 122 - (10 + 2 + 3)); // only A-2-3 is free; sets don't help
+});
+
+test('with three pure sequences only loose cards count; jokers cost nothing', () => {
+  const h = cards('AS 2S 3S 10H JH QH 4D 5D 6D KS KD KC 9C 2H 4S 6C 8S 10D JC 7D 7S');
+  // the two spare jokers can finish groups: 9C and 2H etc. stay loose unless a joker helps
+  const best = bestArrangement(h, CUT);
+  assert.ok(best.points <= 2 + 4 + 6 + 8 + 10 + 10 + 9, String(best.points));
+  assert.ok(best.loose.every((c) => isWild(c, CUT) || !best.groups.flat().includes(c)));
+});
+
+// Exhaustive search over every way of grouping a small hand, to check the fast solver.
+function brute(h, cut) {
+  const n = h.length;
+  const kinds = new Array(1 << n);
+  for (let m = 1; m < 1 << n; m++) {
+    const g = h.filter((_, i) => (m >> i) & 1);
+    kinds[m] = classify(g, cut);
+  }
+  const worth = (m) => h.reduce((s, c, i) => s + ((m >> i) & 1 ? points(c, cut) : 0), 0);
+  const total = worth((1 << n) - 1);
+  const memo = new Map();
+  // returns Map(pureCount -> [best loose points, best points covered by pure groups])
+  function go(mask) {
+    if (!mask) return new Map([[0, [0, 0]]]);
+    if (memo.has(mask)) return memo.get(mask);
+    const out = new Map();
+    const add = (k, loose, covered) => {
+      const cur = out.get(k) || [Infinity, -Infinity];
+      out.set(k, [Math.min(cur[0], loose), Math.max(cur[1], covered)]);
+    };
+    const low = mask & -mask;
+    for (const [k, [loose, cov]] of go(mask ^ low)) add(k, loose + worth(low), cov);
+    for (let sub = mask; sub; sub = (sub - 1) & mask) {
+      if (!(sub & low) || kinds[sub] === 'none') continue;
+      const pure = isPure(kinds[sub]);
+      for (const [k, [loose, cov]] of go(mask ^ sub)) add(Math.min(3, k + (pure ? 1 : 0)), loose, cov + (pure ? worth(sub) : 0));
+    }
+    memo.set(mask, out);
+    return out;
+  }
+  let best = total;
+  for (const [k, [loose, cov]] of go((1 << n) - 1)) best = Math.min(best, k >= 3 ? loose : total - cov);
+  return Math.min(130, best);
+}
+
+test('the fast solver matches exhaustive search on 1500 small hands', () => {
+  let seed = 7;
+  const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  for (let t = 0; t < 1500; t++) {
+    const size = 9 + Math.floor(rnd() * 4);
+    const suits = 1 + Math.floor(rnd() * 3);
+    const span = 5 + Math.floor(rnd() * 9);
+    const start = Math.floor(rnd() * (13 - span + 1));
+    const h = [];
+    while (h.length < size) {
+      const id = Math.floor(rnd() * 3) * 52 + Math.floor(rnd() * suits) * 13 + start + Math.floor(rnd() * span);
+      if (!h.includes(id)) h.push(id);
+    }
+    const cut = Math.floor(rnd() * 4) * 13 + start + Math.floor(rnd() * span);
+    const fast = bestArrangement(h, cut);
+    assert.equal(fast.points, brute(h, cut), `hand ${h} cut ${cut}`);
+    assert.equal(fast.groups.flat().length + fast.loose.length, h.length);
+    assert.ok(fast.groups.every((g) => classify(g, cut) !== 'none'), `bad group for ${h} cut ${cut}`);
+  }
+});
+
+test('the solver stays quick on 21 cards', () => {
+  let seed = 11;
+  const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  const t0 = Date.now();
+  for (let t = 0; t < 60; t++) {
+    const suits = t % 3 === 0 ? 1 : t % 3 === 1 ? 2 : 4; // one suit is the hardest case
+    const h = [];
+    while (h.length < HAND) {
+      const id = Math.floor(rnd() * 3) * 52 + Math.floor(rnd() * suits) * 13 + Math.floor(rnd() * 13);
+      if (!h.includes(id)) h.push(id);
+    }
+    bestArrangement(h, Math.floor(rnd() * 52));
+  }
+  assert.ok((Date.now() - t0) / 60 < 400, `average ${(Date.now() - t0) / 60} ms`);
+});
+
+test('value cards score per holding, and a marriage replaces the three separate cards', () => {
+  const v = (s) => valuePoints(cards(s), CUT).points;
+  assert.equal(v('8H'), 2);
+  assert.equal(v('8H 8H'), 5);
+  assert.equal(v('8H 8H 8H'), 10);
+  assert.equal(v('7H'), 3);
+  assert.equal(v('7H 7H'), 7);
+  assert.equal(v('6H 6H 6H'), 10);
+  assert.equal(v('6H 7H 8H'), 10);
+  assert.equal(v('6H 7H 8H 8H'), 12);
+  assert.equal(v('6H 6H 7H 7H 8H 8H'), 30);
+  assert.equal(v('8S 6D 7C'), 0);
+});
+
+test('value cards wrap around the Ace and King', () => {
+  assert.equal(valuePoints(cards('AS QS'), card('KS', 1)).points, 2 + 2);
+  assert.equal(valuePoints(cards('2S KS'), card('AS', 1)).points, 2 + 2);
+});
+
+test('the grid nets amounts both ways, as in the agreed example', () => {
+  const ledger = addToLedger({}, [
+    { from: 'B', to: 'A', pts: 24 }, { from: 'C', to: 'A', pts: 96 },
+    { from: 'A', to: 'B', pts: 2 }, { from: 'C', to: 'B', pts: 2 },
+  ]);
+  assert.equal(ledger.B.A, 22);
+  assert.equal(ledger.C.A, 96);
+  assert.equal(ledger.C.B, 2);
+  assert.equal(netScore(ledger, 'A'), 118);
+  assert.equal(netScore(ledger, 'B'), -20);
+  assert.equal(netScore(ledger, 'C'), -98);
+});
+
+test('a long pure run counts once for every 3 cards in it', () => {
+  const h = hand('AS 2S 3S 4S 5S 6S 7S 8S 9S', 'KS KD 7C', '8H 8C 8D', '10H JH QH', '2C 3C 7D');
+  assert.deepEqual(checkWin(h.all, h.groups, CUT), { ok: true, by: 'sequences' });
+  const short = hand('AS 2S 3S 4S 5S', 'KS KD 7C', '8H 8C 8D', '10H JH QH', '2C 3C 7D', '6D 6C 6H', '9C 9D');
+  assert.equal(checkWin(short.all, short.groups, CUT).ok, false);
+});
