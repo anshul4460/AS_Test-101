@@ -12,7 +12,8 @@ const rooms = new Map();
 const sockets = new Map(); // "CODE:playerId" -> socket
 
 const server = http.createServer(async (req, res) => {
-  const path = new URL(req.url, 'http://x').pathname;
+  // not new URL(): an address such as "//" makes it throw, which would stop the server
+  const path = req.url.split('?')[0];
   if (path === '/health') { res.end('ok'); return; }
   const file = path === '/' ? 'index.html' : path.slice(1);
   if (!FILES.has(file)) { res.writeHead(404); res.end('Not found'); return; }
@@ -42,6 +43,8 @@ wss.on('connection', (ws) => {
   let me = null;
   let allowance = 30; // simple flood guard, refilled below
   ws.alive = true;
+  // a broken or oversized message closes that one connection; unhandled, it would stop the server
+  ws.on('error', () => {});
   ws.on('pong', () => { ws.alive = true; });
   ws.refill = () => { allowance = Math.min(30, allowance + 10); };
   const say = (msg) => ws.readyState === 1 && ws.send(JSON.stringify(msg));

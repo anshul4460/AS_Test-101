@@ -1,5 +1,5 @@
 // The phone screen. It only ever receives this player's own cards from the table.
-import { RANKS, SUITS, rankOf, suitOf, isWild, valueKind, classify, pureCount, identicalPairs, netScore } from './rules.js';
+import { HAND, RANKS, SUITS, rankOf, suitOf, isWild, valueKind, classify, pureCount, identicalPairs, netScore } from './rules.js';
 
 const PREVIEW = !!window.PAPLOOED_PREVIEW;
 const EMOJI = ['👏', '😂', '😮', '😢', '🔥', '🤔'];
@@ -27,6 +27,7 @@ let shownResult = 0;
 let seenChat = null;
 let spots = [];            // where each card sits, for dropping
 let drag = null;           // the card being dragged
+let layout = null;         // size of the fan as last drawn
 const cardEls = new Map();
 
 const suitMark = (s) => `${SUITS[s]}\uFE0E`;
@@ -174,12 +175,13 @@ function drawValues() {
   const make = (rank) => s * 13 + rank - 1;
   const item = (label, id) => {
     const v = el('span', 'val');
-    v.append(el('span', '', label), mini(id, cut));
+    v.append(mini(id, cut), el('span', '', label));
     return v;
   };
+  const jokers = el('span', 'val joke');
+  jokers.append(el('b', '', `★ ${RANKS[r]}`), el('span', '', `All ${RANKS[r]}s are jokers`));
   // the cut card is the tiplu of its own suit
-  $('values').replaceChildren(item('Tiplu', make(r)), item('Paplu', make((r % 13) + 1)), item('Jhiplu', make(((r + 11) % 13) + 1)),
-    el('span', 'val joke', `All ${RANKS[r]}s are jokers`));
+  $('values').replaceChildren(item('Tiplu', make(r)), item('Paplu', make((r % 13) + 1)), item('Jhiplu', make(((r + 11) % 13) + 1)), jokers);
 }
 
 function lastMove() {
@@ -238,10 +240,15 @@ function drawTable() {
 
 function cardFace(id, cut, node) {
   const kind = valueKind(id, cut);
-  node.className = `card${isRed(id) ? ' red' : ''}${kind ? ' value' : ''}`;
+  node.className = `card${isRed(id) ? ' red' : ''}${kind ? ' value' : ''}${isWild(id, cut) ? ' wild' : ''}`;
   node.append(el('span', 'r', RANKS[rankOf(id)]), el('span', 's', suitMark(suitOf(id))));
-  const tag = [isWild(id, cut) ? '★' : '', KIND[kind] || ''].join(' ').trim();
-  if (tag) node.append(el('span', 'k', tag));
+  const wild = isWild(id, cut);
+  if (wild || kind) {
+    const tag = el('span', 'k');
+    if (wild) tag.append(el('i', '', '★'));
+    if (kind) tag.append(KIND[kind]);
+    node.append(tag);
+  }
   return node;
 }
 
@@ -263,24 +270,51 @@ function drawTally() {
   $('declare').disabled = !act;
 }
 
-// The hand is a fan: one arc on a wide screen, two arcs sharing a centre on an upright phone.
+// The hand is a fan of arcs, one above another. A phone gets two or three arcs, whichever lets
+// the rank be printed biggest, so a taller screen gets bigger cards.
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
+const WIDEST = 88;   // the largest a card gets, in px
+const GAP = 1.35;    // space between two groups, counted in card steps
 
-// The roundest arc (and the largest card) that keeps every card inside the area.
-function fanShape(W, H, two) {
-  let cw = two ? clamp(Math.round(W * 0.128), 40, 52) : clamp(Math.round(H * 0.34), 40, 60);
-  for (;;) {
-    const ch = Math.round(cw * 1.42);
-    const rowGap = two ? ch + 3 : 0;
-    for (let theta = 1; theta >= 0.16; theta -= 0.02) {
-      const cos = Math.cos(theta), sin = Math.sin(theta);
-      const R = (W / 2 - 4 - (cw * cos + ch * sin) / 2) / sin;
-      const need = 17 + ch / 2 + R * (1 - cos) + rowGap * cos + (cw * sin + ch * cos) / 2 + 2;
-      if (need <= H && R - rowGap > cw) return { cw, ch, rowGap, theta, R };
+function fanShape(W, H) {
+  let best = null;
+  for (let rows = 1; rows <= 3; rows++) {
+    const steps = Math.ceil((HAND + 1) / rows) - 1 + (GAP - 1) * 2; // the fullest row, with two group gaps
+    for (let cw = WIDEST; cw >= 34; cw -= 2) {
+      for (const tall of [1.6, 1.52, 1.46, 1.4]) {   // taller cards and airier rows where there is height to spare
+        for (const loose of [1.22, 1.14, 1.06, 1]) {
+          const ch = Math.round(cw * tall);
+          const rowGap = Math.round(ch * loose);
+          for (let theta = 0.66; theta > 0.11; theta -= 0.03) {
+            const cos = Math.cos(theta), sin = Math.sin(theta);
+            const R = (W / 2 - 4 - (cw * cos + ch * sin) / 2) / sin;
+            const need = 10 + ch / 2 + R * (1 - cos) + (rows - 1) * rowGap + (cw * sin + ch * cos) / 2 + 2;
+            if (R <= 0 || need > H) continue;
+            // readable size: the whole card, or only as much as the next card leaves showing
+            const score = Math.min(cw, (2 * theta * R) / steps / 0.56) + Math.min(theta, 0.45) * 90 + theta * 8 + (tall - 1.4) * 30 + (loose - 1) * 25 - rows;
+            if (!best || score > best.score) best = { rows, cw, ch, rowGap, theta, R, need, score };
+          }
+        }
+      }
     }
-    if (cw <= 36) return { cw, ch, rowGap, theta: 0.16, R: (W / 2 - 4 - cw / 2) / Math.sin(0.16) };
-    cw -= 2;
   }
+  return best || { rows: 2, cw: 34, ch: 48, rowGap: 45, theta: 0.16, R: (W / 2 - 21) / Math.sin(0.16), need: H };
+}
+
+// Shares the cards among the arcs, breaking between groups when one is close.
+function splitRows(items, rows) {
+  const most = Math.ceil((HAND + 1) / rows);
+  const out = [];
+  let start = 0;
+  for (let r = 0; r < rows - 1; r++) {
+    const target = start + Math.ceil((items.length - start) / (rows - r));
+    const fits = (i) => items[i]?.gap && i - start <= most && items.length - i <= most * (rows - r - 1);
+    const at = [0, -1, 1].map((d) => target + d).find(fits) ?? target;
+    out.push(items.slice(start, at));
+    start = at;
+  }
+  out.push(items.slice(start));
+  return out;
 }
 
 function drawHand() {
@@ -293,34 +327,24 @@ function drawHand() {
     group.forEach((id, i) => items.push({ id, kind, gap: i === 0 && gi > 0 }));
   });
   for (const [id, node] of cardEls) if (!items.some((x) => x.id === id && node.dataset.cut === String(g.cut))) { node.remove(); cardEls.delete(id); }
-  if (!items.length) return;
+  if (!items.length) { spots = []; $('caret')?.remove(); return; }
 
   const W = area.clientWidth, H = area.clientHeight;
-  const two = W < 600 && items.length > 11;
-  const { cw, ch, rowGap, theta, R } = fanShape(W, H, two);
+  const { rows, cw, ch, rowGap, theta, R, need } = fanShape(W, H);
   area.style.setProperty('--cw', `${cw}px`);
   area.style.setProperty('--ch', `${ch}px`);
-
-  let rows = [items];
-  if (two) {
-    // the outer arc is longer, so it takes more cards; break between groups if one is near
-    const share = Math.round((items.length * R) / (2 * R - rowGap));
-    const at = [0, -1, 1, -2, 2].map((d) => share + d).find((i) => items[i]?.gap) ?? share;
-    rows = [items.slice(0, at), items.slice(at)];
-  }
-  const cy0 = 17 + ch / 2 + R;
+  layout = { W, cw, ch, R };
+  const top = Math.max(0, (H - need) / 2) + 10 + ch / 2; // where the middle card of the first arc sits
 
   spots = [];
   let z = 0;
-  rows.forEach((row, r) => {
+  splitRows(items, rows).forEach((row, r) => {
     let u = 0;
-    const units = row.map((it, i) => { if (i) u += it.gap ? 1.55 : 1; return u; });
-    const radius = R - r * rowGap;
-    const step = u ? Math.min((2 * theta) / u, (cw * 0.84) / radius) : 0;
+    const units = row.map((it, i) => { if (i) u += it.gap ? GAP : 1; return u; });
+    const step = u ? Math.min((2 * theta) / u, (cw * 0.88) / R) : 0;
+    const hub = top + r * rowGap + R; // height of the centre of this arc's circle
     row.forEach((it, i) => {
       const phi = step * (units[i] - u / 2);
-      const x = W / 2 + radius * Math.sin(phi) - cw / 2;
-      const y = cy0 - radius * Math.cos(phi) - ch / 2 - (picked.has(it.id) ? 14 : 0);
       let node = cardEls.get(it.id);
       if (!node) {
         node = cardFace(it.id, g.cut, el('button'));
@@ -336,12 +360,79 @@ function drawHand() {
       node.classList.toggle('new', it.id === freshCard);
       node.setAttribute('aria-pressed', picked.has(it.id));
       node.setAttribute('aria-label', short(it.id));
-      node.style.zIndex = ++z;
-      // a card under the finger stays there, even if news from the table redraws the hand
-      if (!(drag?.moved && drag.id === it.id)) node.style.transform = `translate(${x}px,${y}px) rotate(${phi}rad)`;
-      spots.push({ id: it.id, cx: x + cw / 2, cy: y + ch / 2, cw });
+      spots.push({ id: it.id, row: r, phi, hub, z: ++z, cx: W / 2 + R * Math.sin(phi), cy: hub - R * Math.cos(phi) });
     });
   });
+  place();
+}
+
+// Where a held card would go if let go now. The preview and the drop both use this.
+function aim(id, px, py) {
+  const rest = arrange.map((x) => x.filter((c) => c !== id)).filter((x) => x.length);
+  let near = null;
+  for (const s of spots) {
+    if (s.id === id) continue;
+    const d = Math.hypot(s.cx - px, s.cy - py);
+    if (!near || d < near.d) near = { ...s, d };
+  }
+  if (!near) return { groups: [[id]], near: null };
+  // well away from the others: it starts a group of its own
+  if (near.d > layout.cw * 1.35) return { groups: px < near.cx ? [[id], ...rest] : [...rest, [id]], near: null };
+  let gi = rest.findIndex((x) => x.includes(near.id));
+  const after = px > near.cx;
+  let at = rest[gi].indexOf(near.id) + (after ? 1 : 0);
+  // Between two groups it is unclear which one was meant, so take the one this card completes.
+  const completes = (x) => !!x && classify([...x, id], S.game.cut) !== 'none';
+  if (!completes(rest[gi])) {
+    if (at === 0 && completes(rest[gi - 1])) { gi -= 1; at = rest[gi].length; }
+    else if (at === rest[gi].length && completes(rest[gi + 1])) { gi += 1; at = 0; }
+  }
+  const groups = rest.map((x) => [...x]);
+  groups[gi].splice(at, 0, id);
+  return { groups, near, after };
+}
+
+// How the cards around the landing place grow and part: [steps away, size, sideways, outwards]
+const SWELL = [[-1, 1.3, -0.5, 0.1], [1, 1.3, 0.5, 0.1], [-2, 1.12, -0.24, 0.04], [2, 1.12, 0.24, 0.04]];
+
+// Puts each card at its resting place, except that while one is being moved the cards on
+// either side of where it would land grow and make room.
+function place() {
+  if (!layout) return;
+  const { W, cw, ch, R } = layout;
+  const held = drag?.moved ? drag.id : null;
+  const aimed = held !== null && !drag.throwing ? aim(held, drag.px, drag.py) : null;
+  const order = aimed?.near ? aimed.groups.flat() : [];
+  const at = order.indexOf(held);
+  const swell = new Map();
+  if (at >= 0) for (const [d, scale, side, out] of SWELL) if (order[at + d] !== undefined) swell.set(order[at + d], { scale, side, out });
+
+  for (const s of spots) {
+    const node = cardEls.get(s.id);
+    if (!node) continue;
+    const { scale = 1, side = 0, out = 0 } = swell.get(s.id) || {};
+    const phi = s.phi + (side * cw) / R;
+    const radius = R + out * ch + (picked.has(s.id) ? 14 : 0);
+    const half = (scale * cw) / 2;
+    const cx = clamp(W / 2 + radius * Math.sin(phi), half + 1, W - half - 1);
+    const cy = s.hub - radius * Math.cos(phi);
+    node.classList.toggle('near', scale > 1.2);
+    node.style.zIndex = scale > 1 ? 100 + Math.round(scale * 10) : s.z;
+    // a card under the finger stays there, even if news from the table redraws the hand
+    if (s.id !== held) node.style.transform = `translate(${cx - cw / 2}px,${cy - ch / 2}px) rotate(${phi}rad) scale(${scale})`;
+  }
+
+  // a gold marker in the gap
+  let caret = $('caret');
+  if (at < 0) { caret?.remove(); return; }
+  if (!caret) { caret = el('div'); caret.id = 'caret'; $('hand').append(caret); }
+  const left = spots.find((s) => s.id === order[at - 1]), right = spots.find((s) => s.id === order[at + 1]);
+  const near = aimed.near;
+  const phi = left && right && left.row === right.row ? (left.phi + right.phi) / 2 : near.phi + ((aimed.after ? 0.45 : -0.45) * cw) / R;
+  const hub = left && right && left.row === right.row ? left.hub : near.hub;
+  const r = R + 0.1 * ch;
+  caret.style.height = `${ch * 1.2}px`;
+  caret.style.transform = `translate(${W / 2 + r * Math.sin(phi) - 3}px,${hub - r * Math.cos(phi) - ch * 0.6}px) rotate(${phi}rad)`;
 }
 
 /* ---------- touching the cards ---------- */
@@ -350,6 +441,11 @@ const inside = (e, node) => {
   return e.clientX >= b.left && e.clientX <= b.right && e.clientY >= b.top && e.clientY <= b.bottom;
 };
 const canThrow = () => myTurn() && S.game.hasDrawn;
+// the finger's place in the hand area, aimed a little above the touch point
+const fingerAt = (e) => {
+  const box = $('hand').getBoundingClientRect();
+  return { x: e.clientX - box.left, y: e.clientY - box.top, aimY: e.clientY - box.top - layout.ch * 0.15 };
+};
 
 $('hand').addEventListener('pointerdown', (e) => {
   const node = e.target.closest('.card');
@@ -362,10 +458,16 @@ $('hand').addEventListener('pointermove', (e) => {
   if (!drag || e.pointerId !== drag.pointer) return;
   if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 9) return;
   drag.moved = true;
-  const box = $('hand').getBoundingClientRect();
+  const { W, cw, ch } = layout;
+  const f = fingerAt(e);
+  drag.px = f.x;
+  drag.py = f.aimY;
+  drag.throwing = canThrow() && inside(e, $('open'));
   drag.node.classList.add('dragging');
-  drag.node.style.transform = `translate(${e.clientX - box.left - drag.node.offsetWidth / 2}px,${e.clientY - box.top - drag.node.offsetHeight * 0.7}px)`;
-  $('open').classList.toggle('over', canThrow() && inside(e, $('open')));
+  // the held card floats above the finger, so the cards it is going between stay in view
+  drag.node.style.transform = `translate(${clamp(f.x, cw * 0.62, W - cw * 0.62) - cw / 2}px,${f.y - ch * 1.6}px) scale(1.22)`;
+  $('open').classList.toggle('over', drag.throwing);
+  place();
 });
 function drop(e) {
   if (!drag || e.pointerId !== drag.pointer) return;
@@ -380,35 +482,13 @@ function drop(e) {
     return;
   }
   if (canThrow() && inside(e, $('open'))) { throwCard(id); drawHand(); return; }
-  const box = $('hand').getBoundingClientRect();
-  const px = e.clientX - box.left, py = e.clientY - box.top - node.offsetHeight * 0.2;
-  let near = null;
-  for (const s of spots) {
-    if (s.id === id) continue;
-    const d = Math.hypot(s.cx - px, s.cy - py);
-    if (!near || d < near.d) near = { ...s, d };
-  }
-  arrange = arrange.map((x) => x.filter((c) => c !== id)).filter((x) => x.length);
-  if (!near) arrange = [[id]];
-  else if (near.d > near.cw * 1.35) {
-    // dropped well away from the others: it starts a group of its own
-    if (px < near.cx) arrange.unshift([id]); else arrange.push([id]);
-  } else {
-    let gi = arrange.findIndex((x) => x.includes(near.id));
-    let at = arrange[gi].indexOf(near.id) + (px > near.cx ? 1 : 0);
-    // Between two groups it is unclear which one was meant, so take the one this card completes.
-    const completes = (x) => !!x && classify([...x, id], S.game.cut) !== 'none';
-    if (!completes(arrange[gi])) {
-      if (at === 0 && completes(arrange[gi - 1])) { gi -= 1; at = arrange[gi].length; }
-      else if (at === arrange[gi].length && completes(arrange[gi + 1])) { gi += 1; at = 0; }
-    }
-    arrange[gi].splice(at, 0, id);
-  }
+  const f = fingerAt(e);
+  arrange = aim(id, f.x, f.aimY).groups;
   saveArrange();
   drawHand();
 }
 $('hand').addEventListener('pointerup', drop);
-$('hand').addEventListener('pointercancel', () => { drag?.node.classList.remove('dragging'); drag = null; drawHand(); });
+$('hand').addEventListener('pointercancel', () => { drag?.node.classList.remove('dragging'); drag = null; $('open').classList.remove('over'); drawHand(); });
 $('hand').addEventListener('keydown', (e) => {
   const node = e.target.closest('.card');
   if (!node || (e.key !== 'Enter' && e.key !== ' ')) return;
