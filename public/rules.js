@@ -370,3 +370,6 @@ export function addToLedger(ledger, transfers) {
 }
 
 export const netScore = (ledger, p) => -Object.values(ledger[p] || {}).reduce((a, b) => a + b, 0);
+
+// Totals are shown to the nearest 10: ending in 1 to 5 goes down, 6 to 9 goes up. Minus totals round the same way by size.
+export const roundTotal = (n) => Math.sign(n) * Math.floor((Math.abs(n) + 4) / 10) * 10 || 0;

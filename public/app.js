@@ -1,5 +1,5 @@
 // The phone screen. It only ever receives this player's own cards from the table.
-import { HAND, RANKS, SUITS, rankOf, suitOf, isWild, valueKind, classify, isPure, pureCount, identicalPairs, checkWin, winningGroups, pullPure, netScore } from './rules.js';
+import { HAND, RANKS, SUITS, rankOf, suitOf, isWild, valueKind, classify, isPure, pureCount, identicalPairs, checkWin, winningGroups, pullPure, netScore, roundTotal } from './rules.js';
 
 const PREVIEW = !!window.PAPLOOED_PREVIEW;
 const EMOJI = ['👏', '😂', '😮', '😢', '🔥', '🤔'];
@@ -29,15 +29,17 @@ let spots = [];            // where each card sits, for dropping
 let drag = null;           // the card being dragged
 let layout = null;         // size of the fan as last drawn
 const cardEls = new Map();
-const HOLD_MS = 400;       // press this long on a pure sequence to pick all of it up
+const HOLD_MS = 500;       // press this long on a card to pick up its whole group
 let pin = ['left', 'right'].includes(store.get('paplooed:pin')) ? store.get('paplooed:pin') : 'off';
-let hinted = !!store.get('paplooed:hint');
+let hinted = !!store.get('paplooed:hint2');
 
 const suitMark = (s) => `${SUITS[s]}\uFE0E`;
 const short = (id) => RANKS[rankOf(id)] + suitMark(suitOf(id));
 const isRed = (id) => suitOf(id) === 1 || suitOf(id) === 2;
 const nameOf = (id) => (S && id === S.you ? 'You' : S?.names[id] || 'Player');
-const KIND = { tiplu: 'Tip', paplu: 'Pap', jhiplu: 'Jhi' };
+// rules.js calls these tiplu (the cut's own number), paplu (one up) and jhiplu (one down).
+// Players see Paplu, Paplu Up and Paplu Down.
+const KIND = { tiplu: ['Pap'], paplu: ['Pap', '▲'], jhiplu: ['Pap', '▼'] };
 
 function mini(id, cut) {
   const c = el('span', `mini${isRed(id) ? ' red' : ''}${cut !== undefined && isWild(id, cut) ? ' joker' : ''}`);
@@ -218,10 +220,10 @@ function update() {
   drawTable();
   const turn = turnNews();
   if (chat) play('chat', turn ? 1 : 0); // after the turn chime, not on top of it
-  if (!hinted && arrange.some((x) => isPure(classify(x, g.cut)))) {
+  if (!hinted && arrange.some((x) => x.length > 1)) {
     hinted = true;
-    store.set('paplooed:hint', true);
-    toast('Tip: press and hold a pure sequence to move all of it at once.', 6000);
+    store.set('paplooed:hint2', true);
+    toast('Tip: press and hold a card to move its whole group.', 6000);
   }
   if (g.over && shownResult !== S.gameNo) { shownResult = S.gameNo; showResults(); }
   else if (!g.over && sheet === 'results') closeSheet();
@@ -263,8 +265,8 @@ function drawValues() {
   };
   const jokers = el('span', 'val joke');
   jokers.append(el('b', '', `★ ${RANKS[r]}`), el('span', '', `All ${RANKS[r]}s are jokers`));
-  // the cut card is the tiplu of its own suit
-  $('values').replaceChildren(item('Tiplu', make(r)), item('Paplu', make((r % 13) + 1)), item('Jhiplu', make(((r + 11) % 13) + 1)), jokers);
+  // low to high, so that Paplu (the cut card's number, in its suit) sits between the other two
+  $('values').replaceChildren(item('Paplu Down', make(((r + 11) % 13) + 1)), item('Paplu', make(r)), item('Paplu Up', make((r % 13) + 1)), jokers);
 }
 
 function lastMove() {
@@ -282,6 +284,7 @@ function lastMove() {
 function drawTable() {
   const g = S.game;
   drawValues();
+  $('endbtn').hidden = !!g.over || S.hostId !== S.you;
 
   // Play goes anticlockwise, so whoever plays after me sits on the right.
   const at = g.seats.indexOf(S.you);
@@ -307,7 +310,7 @@ function drawTable() {
   $('open').disabled = !can || g.openTop === null;
 
   let line;
-  if (g.over) line = `${nameOf(g.over.winner)} won this game`;
+  if (g.over) line = g.over.winner ? `${nameOf(g.over.winner)} won this game` : 'Game ended, not scored';
   else if (!g.seats.includes(S.you)) line = 'You join from the next game';
   else if (g.out[S.you]) line = 'You are out of this game';
   else if (myTurn()) line = g.hasDrawn ? 'Throw a card, or declare' : 'Your turn: take a card';
@@ -329,7 +332,7 @@ function cardFace(id, cut, node) {
   if (wild || kind) {
     const tag = el('span', 'k');
     if (wild) tag.append(el('i', '', '★'));
-    if (kind) tag.append(KIND[kind]);
+    if (kind) tag.append(...KIND[kind].map((t) => el('span', '', t)));
     node.append(tag);
   }
   return node;
@@ -588,9 +591,9 @@ $('hand').addEventListener('pointerdown', (e) => {
   node.setPointerCapture(e.pointerId);
   const id = Number(node.dataset.id);
   drag = { id, ids: [id], x: e.clientX, y: e.clientY, last: e, moved: false, pointer: e.pointerId };
-  // holding still on a card of a finished pure sequence picks up all of it
+  // holding still on a card picks up its whole group
   const set = arrange.find((x) => x.includes(id));
-  if (set && isPure(classify(set, S.game.cut))) {
+  if (set && set.length > 1) {
     drag.hold = setTimeout(() => {
       if (!drag) return;
       drag.ids = [...set];
@@ -657,6 +660,12 @@ $('group').onclick = () => {
   picked.clear();
   settle();
   drawHand();
+  // say how to move it, the first few times
+  const told = store.get('paplooed:grouped') || 0;
+  if (chosen.length > 1 && told < 3) {
+    store.set('paplooed:grouped', told + 1);
+    toast('To move this group, press and hold one of its cards.');
+  }
 };
 $('sort').onclick = () => { arrange = sorted(S.game.hand, S.game.cut); picked.clear(); settle(); drawHand(); };
 $('pin').onclick = () => {
@@ -723,19 +732,26 @@ function ledgerTable() {
     table.append(row);
   }
   const total = el('tr');
-  total.append(el('th', '', 'Total'), ...ids.map((id) => { const n = netScore(S.ledger, id); return el('th', '', n > 0 ? `+${n}` : String(n)); }));
+  total.append(el('th', '', 'Total'), ...ids.map((id) => { const n = roundTotal(netScore(S.ledger, id)); return el('th', '', n > 0 ? `+${n}` : String(n)); }));
   table.append(total);
   const wrap = el('div', 'scroll');
   wrap.append(table);
-  return wrap;
+  const box = el('div');
+  box.append(wrap, el('p', 'fine', 'Totals are rounded to the nearest 10 (a 5 rounds down).'));
+  return box;
 }
 
 function showGrid() {
   const buttons = [button('Close', closeSheet, 'btn gold')];
   if (!PREVIEW) buttons.unshift(button('Leave table', askLeave, 'btn aside'));
-  openSheet('grid', el('h2', '', 'Points'), el('p', '', 'Updated when a game ends. Read across: what each player owes.'), ledgerTable(), foot(...buttons));
+  openSheet('grid', el('h2', '', 'Points'), el('p', '', 'Updated when a game is won. Read across: what each player owes.'), ledgerTable(), foot(...buttons));
 }
 $('gridbtn').onclick = showGrid;
+
+$('endbtn').onclick = () => openSheet('end',
+  el('h2', '', 'End this game?'),
+  el('p', '', 'Nothing from it is scored, not even penalties. Earlier games stay on the points grid.'),
+  foot(button('Keep playing', closeSheet), button('End game', () => { closeSheet(); net.send({ t: 'end' }); }, 'btn gold')));
 
 function leaveTable() {
   net.send({ t: 'leave' });
@@ -755,6 +771,21 @@ function showResults() {
   const r = g.over;
   if (!r) return;
   $('toast').hidden = true;
+  const parts = r.by === 'ended'
+    ? [el('h2', '', 'Game ended'), el('p', '', `${nameOf(r.endedBy)} ended this game, so nothing from it is scored.`)]
+    : scoredParts(g, r);
+  parts.push(el('h3', '', 'Points grid, all games'), ledgerTable());
+  const next = canStart()
+    ? button('Deal next game', () => { closeSheet(); net.send({ t: 'start' }); }, 'btn gold')
+    : el('span', '', `Waiting for ${nameOf(S.hostId)} to deal`);
+  parts.push(foot(button('See table', closeSheet), next));
+  const keep = sheet === 'results' ? $('panel').scrollTop : 0;
+  openSheet('results', ...parts);
+  $('panel').scrollTop = keep;
+}
+
+// who won, what everyone held and who pays whom
+function scoredParts(g, r) {
   const how = r.by === 'pairs' ? '8 identical pairs' : r.by === 'last' ? 'last player standing' : 'sequences';
   const parts = [el('h2', '', r.winner === S.you ? 'You win!' : `${nameOf(r.winner)} wins`), el('p', '', `Won by ${how}.`)];
   for (const id of g.seats) {
@@ -783,14 +814,7 @@ function showResults() {
   }
   parts.push(el('h3', '', 'This game'));
   for (const l of pairs.values()) parts.push(el('p', '', `${nameOf(l.from)} → ${nameOf(l.to)}: ${l.total} (${l.why.join(', ')})`));
-  parts.push(el('h3', '', 'Points grid, all games'), ledgerTable());
-  const next = canStart()
-    ? button('Deal next game', () => { closeSheet(); net.send({ t: 'start' }); }, 'btn gold')
-    : el('span', '', `Waiting for ${nameOf(S.hostId)} to deal`);
-  parts.push(foot(button('See table', closeSheet), next));
-  const keep = sheet === 'results' ? $('panel').scrollTop : 0;
-  openSheet('results', ...parts);
-  $('panel').scrollTop = keep;
+  return parts;
 }
 
 function fillLog() {

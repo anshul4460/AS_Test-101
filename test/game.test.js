@@ -208,3 +208,40 @@ test('declaring with more than three pure sequences wins even when they are grou
   assert.equal(g.over.players.a.groups.length, 7);
   assert.ok(!g.transfers.some((t) => t.why === 'wrong'));
 });
+
+test('the host can end a game midway and nothing from it is scored, penalties included', () => {
+  const { room, players, sent } = table(3);
+  const [host, b, c] = players;
+  room.ledger = { [b.id]: { [host.id]: 40 }, [host.id]: { [b.id]: -40 } };
+  const before = structuredClone(room.ledger);
+  assert.equal(room.hostId, host.id);
+  room.handle(host.id, { t: 'start' });
+  const p = room.game.turn; // one wrong declaration first, which would cost 200 each
+  room.handle(p, { t: 'draw', from: 'stock' });
+  room.handle(p, { t: 'declare', finish: room.game.hands[p][0], groups: [room.game.hands[p].slice(1)] });
+  assert.ok(room.game.transfers.length);
+  room.handle(c.id, { t: 'end' });
+  assert.equal(room.game.over, null, 'only the host can end it');
+  assert.match(sent.filter(([to]) => to === c.id).map(([, m]) => m.msg).filter(Boolean).at(-1), /Only P0 can end/);
+  room.handle(host.id, { t: 'end' });
+  assert.equal(room.game.over.by, 'ended');
+  assert.equal(room.game.over.winner, null);
+  assert.deepEqual(room.ledger, before);
+  assert.deepEqual(room.state(b.id).game.over.transfers, []);
+  for (let i = 0; i < 20; i++) room.tick(500);
+  assert.deepEqual(room.ledger, before);
+  room.handle(host.id, { t: 'start' });
+  assert.equal(room.game.over, null, 'the next game can be dealt');
+  assert.equal(room.gameNo, 2);
+});
+
+test('ending a game also frees the seat of someone who had left it', () => {
+  const { room, players } = table(3);
+  room.handle(players[0].id, { t: 'start' });
+  room.handle(players[2].id, { t: 'leave' });
+  room.handle(players[0].id, { t: 'end' });
+  assert.equal(room.players.length, 2);
+  assert.deepEqual(room.ledger, {});
+  room.handle(players[0].id, { t: 'end' });
+  assert.equal(room.gameNo, 1, 'ending twice does nothing');
+});

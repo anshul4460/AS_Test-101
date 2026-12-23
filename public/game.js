@@ -123,6 +123,14 @@ function leave(g, p, reason) {
   else if (g.turn === p) nextTurn(g);
 }
 
+// The host calls the game off: no winner, and nothing from it is scored, penalties included.
+export function abandon(g, by) {
+  if (g.over) return no('This game has ended.');
+  g.transfers = [];
+  g.over = { winner: null, by: 'ended', endedBy: by, players: {} };
+  return { ok: true };
+}
+
 export function dropOffline(g, p) {
   if (g.over || g.out[p] || !g.hands[p]) return;
   g.dropped.push(p);

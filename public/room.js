@@ -1,7 +1,7 @@
 // A table: seats, the running game, the points grid, chat and the offline rules.
 // The server runs one of these per table; the preview runs one inside the browser.
 import { DROP_AFTER_MS, addToLedger } from './rules.js';
-import { newGame, draw, discard, declare, dropOffline, stillIn, view } from './game.js';
+import { newGame, draw, discard, declare, dropOffline, abandon, stillIn, view } from './game.js';
 
 export const MAX_PLAYERS = 6;
 export const EMOJI = ['👏', '😂', '😮', '😢', '🔥', '🤔'];
@@ -66,6 +66,7 @@ export class Room {
     else if (m.t === 'draw' && g) res = draw(g, id, m.from === 'open' ? 'open' : 'stock');
     else if (m.t === 'discard' && g) res = discard(g, id, m.card);
     else if (m.t === 'declare' && g) res = declare(g, id, m.finish, m.groups);
+    else if (m.t === 'end') res = this.end(id);
     else if (m.t === 'say') res = this.say(p, m);
     else if (m.t === 'remove') res = this.remove(id, m.id);
     else if (m.t === 'leave') res = this.leave(p);
@@ -94,6 +95,12 @@ export class Room {
     this.gameNo++;
     this.turnMs = 0;
     return { ok: true };
+  }
+
+  end(id) {
+    if (!this.playing()) return { error: 'No game is running.' };
+    if (id !== this.hostId) return { error: `Only ${this.find(this.hostId)?.name || 'the host'} can end the game.` };
+    return abandon(this.game, id);
   }
 
   say(p, m) {

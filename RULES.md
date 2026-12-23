@@ -8,7 +8,7 @@ Items marked **(my call)** are ones you did not specify. Say if you want any cha
 - Each player gets 21 cards.
 - One **cut card** is turned face up after the deal. Everyone sees it and it stays out of play.
 - Every card with the cut card's number is a **joker**, in all suits.
-- **Value cards** are in the cut card's suit: **Tiplu** (same number), **Paplu** (one higher), **Jhiplu** (one lower). Numbers wrap round: after King comes Ace.
+- **Value cards** are in the cut card's suit: **Paplu** (same number), **Paplu Up** (one higher), **Paplu Down** (one lower). Numbers wrap round: after King comes Ace.
 - One more card is turned up to start the open pile. The first dealer is random, then the deal moves round **(my call)**.
 
 ## A turn
@@ -35,6 +35,8 @@ On your turn, after taking a card, pick the card to throw and tap **Declare**. Y
 
 The app judges the cards, not how they are laid out on your screen: if any grouping of your 21 cards wins, the declaration stands.
 
+**Ending a game:** the host can end a game midway. Nothing from it is scored, penalties included.
+
 **Wrong declaration:** you pay 200 to each other player still in, you are out of that game, and your cards go back into the deck. If only one player is left, they win.
 
 ## Points
@@ -42,7 +44,7 @@ The app judges the cards, not how they are laid out on your screen: if any group
 **Card points** (paid to the winner, at most 130)
 
 - A, K, Q, J and 10 are 10 points. 2 to 9 count their number. Jokers are 0.
-- A Paplu or Jhiplu left outside your groups still counts as a normal card, on top of earning its value points.
+- A Paplu Up or Paplu Down left outside your groups still counts as a normal card, on top of earning its value points.
 - The app arranges each losing hand in the cheapest way.
 - With fewer than 3 pure sequences, **only the pure ones are free** **(my call)**.
 - With 3 or more, only cards left outside every group count.
@@ -51,15 +53,17 @@ The app judges the cards, not how they are laid out on your screen: if any group
 
 | You hold | One | Two | Three |
 |---|---|---|---|
-| Paplu | 2 | 5 | 10 |
-| Jhiplu | 2 | 5 | 10 |
-| Tiplu | 3 | 7 | (only two are in play) |
+| Paplu | 3 | 7 | (only two are in play) |
+| Paplu Up | 2 | 5 | 10 |
+| Paplu Down | 2 | 5 | 10 |
 
-A **marriage** (Tiplu + Paplu + Jhiplu) is 10, and two marriages are 30. It replaces the separate points for those cards.
+A **marriage** (Paplu Down + Paplu + Paplu Up) is 10, and two marriages are 30. It replaces the separate points for those cards.
 
 Players who are out of a game neither pay nor receive value points **(my call)**.
 
-**The grid** updates when a game ends and nets what each pair owes each other. It is points only: the app handles no money.
+**The grid** updates when a game is won and nets what each pair owes each other. It is points only: the app handles no money.
+
+**Totals are rounded** to the nearest 10: one ending in 1 to 5 goes down (125 is 120), one ending in 6 to 9 goes up (126 is 130). Minus totals round the same way by size. The amounts inside the grid are not rounded **(my call)**, so the rounded totals may not add up to exactly zero.
 
 ## Offline players
 

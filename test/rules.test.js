@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  classify, checkWin, winningGroups, pullPure, pureCount, bestArrangement, valuePoints, points, isWild, addToLedger, netScore, isPure, HAND,
+  classify, checkWin, winningGroups, pullPure, pureCount, bestArrangement, valuePoints, points, isWild, addToLedger, netScore, roundTotal, isPure, HAND,
 } from '../public/rules.js';
 import { card, cards, hand, randomWin } from './helpers.js';
 
@@ -230,4 +230,12 @@ test('finished pure sequences are found inside a suit block, as many as there ar
   assert.deepEqual(names('4S 5S 6S 7S'), [[3], 1]);                // the joker 7 on the end is left free
   assert.deepEqual(names('5S 6S 7S'), [[3], 0]);                   // unless the sequence needs it
   assert.deepEqual(names('9C 9C 9C 2D'), [[3], 1]);
+});
+
+test('totals round to the nearest 10, with a 5 going down', () => {
+  const cases = [[0, 0], [4, 0], [5, 0], [6, 10], [10, 10], [14, 10], [15, 10], [16, 20], [99, 100], [125, 120], [126, 130], [130, 130]];
+  for (const [n, want] of cases) {
+    assert.ok(Object.is(roundTotal(n), want), `${n} gives ${roundTotal(n)}`);
+    if (n) assert.ok(Object.is(roundTotal(-n), want ? -want : 0), `${-n} gives ${roundTotal(-n)}`);
+  }
 });

@@ -77,6 +77,7 @@ button:disabled{opacity:.38;cursor:default}
 .card .s{position:absolute;left:4px;top:calc(var(--cw)*.41 + 11px);font-size:calc(var(--cw)*.36)}
 .card .k{position:absolute;left:3px;top:calc(var(--cw)*.76 + 11px);font-size:max(11px,calc(var(--cw)*.21));font-weight:700;color:#8a5a00;white-space:nowrap;letter-spacing:-.02em;display:flex;flex-direction:column;align-items:flex-start;line-height:1}
 .card .k i{font-style:normal;font-size:1.5em;line-height:1;color:#b87400}
+.card .k i:not(:only-child){font-size:1.1em} /* star and name must both fit on the card */
 /* the group colour runs along the top edge, which no other card ever covers */
 .card .stripe{position:absolute;left:4px;right:4px;top:3px;height:6px;border-radius:3px;background:var(--loose)}
 .card[data-kind=pure] .stripe,.card[data-kind=tunnela] .stripe{background:var(--pure)}
@@ -166,5 +167,29 @@ td.owe{background:rgba(244,165,28,.16);font-weight:700}
 @media (orientation:portrait) and (max-height:600px){
   #hand{min-height:170px}
   .pile{--cw:36px;--ch:50px}
+}
+.fine{font-size:12px;color:var(--muted);margin:4px 0 0}
+/* keep the top bar on one line on narrower phones */
+@media (max-width:429px){#endbtn .wide{display:none}}
+@media (orientation:landscape) and (max-width:759px){
+  #endbtn .wide{display:none}
+  #bar{column-gap:6px}
+  #values{gap:6px}
+  .val{font-size:11px}
+  .val b{min-width:48px;padding:0 6px}
+}
+@media (max-width:399px){
+  #bar{column-gap:6px;padding-left:6px;padding-right:6px}
+  #bar .btn{padding:2px 9px}
+  #values{gap:8px}
+  .val b{min-width:56px}
+}
+@media (max-width:339px){
+  #bar{column-gap:4px}
+  #bar .brand{font-size:17px}
+  #bar .btn{padding:2px 7px;font-size:14px}
+  #values{gap:5px}
+  .val{font-size:11px}
+  .val b{min-width:44px;padding:0 5px}
 }
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
