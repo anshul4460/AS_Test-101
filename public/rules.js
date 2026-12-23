@@ -72,6 +72,152 @@ export function identicalPairs(hand) {
   return pairs;
 }
 
+/* ---------- does any grouping win? ---------- */
+
+// The cards decide a declaration, not how they happen to be grouped on screen. Looks for a way
+// to put all 21 into valid groups with at least three pure sequences; there is no upper limit
+// on pure sequences. Returns such groups, or null if there is no way.
+export function winningGroups(hand, cut) {
+  if (hand.length !== HAND) return null;
+  const wildRank = rankOf(cut);
+  const wild = [0, 1, 2, 3].map((s) => s * 13 + wildRank - 1); // the four joker types
+  const have = new Array(52).fill(0);
+  for (const id of hand) have[typeOf(id)]++;
+  const spare = () => wild.reduce((n, t) => n + have[t], 0);   // jokers not used in their own place
+  const made = [];          // groups so far: { types, jokers, kind }
+  const dead = new Set();   // positions already searched without success
+  const roomInSets = () => made.filter((g) => g.kind === 'set' && g.types.length + g.jokers === 3).length;
+  const has = (kind) => made.some((g) => g.kind === kind);
+
+  // Only jokers are left over. Can they all find a home with three pure sequences standing?
+  function finish(pure, jokers) {
+    const triples = wild.filter((t) => have[t] === 3).length; // three identical jokers are also pure
+    for (let n = 0; n <= triples; n++) {
+      const left = spare() - 3 * n - jokers;
+      const total = pure + n;
+      if (left < 0 || total < 3) continue;
+      // a pure sequence beyond the third can take a joker and become an ordinary run
+      if (left >= 3 || left <= roomInSets() || has('run') || (total > 3 && (n > 0 || has('pure')))) return { triples: n };
+    }
+    return null;
+  }
+
+  function search(pure, jokers) {
+    let t = 0; // the lowest card still to place, leaving jokers to the end
+    while (t < 52 && (!have[t] || (t % 13) + 1 === wildRank)) t++;
+    if (t === 52) return finish(pure, jokers);
+    const key = `${have.join('')}|${Math.min(pure, 4)}|${jokers}|${Math.min(roomInSets(), 2)}|${has('run')}|${has('pure')}`;
+    if (dead.has(key)) return null;
+    let found = null;
+    const attempt = (types, k, kind) => {
+      let taken = 0;
+      while (taken < types.length && have[types[taken]]) have[types[taken++]]--;
+      if (taken === types.length && jokers + k <= spare()) {
+        made.push({ types, jokers: k, kind });
+        found = search(pure + (kind === 'pure' || kind === 'tunnela' ? 1 : 0), jokers + k);
+        if (found) return true; // keep the counts as they are: this is the answer
+        made.pop();
+      }
+      while (taken) have[types[--taken]]++;
+      return false;
+    };
+    const r = (t % 13) + 1, s = Math.floor(t / 13);
+    if (attempt([t, t, t], 0, 'tunnela')) return found;
+    // sequences: longer ones can always be cut into pieces of 3 to 5
+    for (const pos of r === 1 ? [1, 14] : [r]) {
+      for (let len = 3; len <= 5; len++) {
+        for (let lo = Math.max(1, pos - len + 1); lo <= Math.min(pos, 15 - len); lo++) {
+          const slots = [];
+          for (let q = lo; q < lo + len; q++) if (q !== pos) slots.push(s * 13 + (q === 14 ? 1 : q) - 1);
+          if (attempt([t, ...slots], 0, 'pure')) return found;
+          const own = slots.filter((x) => (x % 13) + 1 !== wildRank && have[x]);
+          for (let mask = 0; mask < 1 << own.length; mask++) {
+            const types = [t, ...own.filter((_, i) => (mask >> i) & 1)];
+            if (types.length < len && attempt(types, len - types.length, 'run')) return found;
+          }
+        }
+      }
+    }
+    const others = [0, 1, 2, 3].filter((x) => x !== s).map((x) => x * 13 + r - 1).filter((o) => have[o]);
+    for (let mask = 0; mask < 1 << others.length; mask++) {
+      const types = [t, ...others.filter((_, i) => (mask >> i) & 1)];
+      for (let k = Math.max(0, 3 - types.length); k <= 4 - types.length; k++) if (attempt(types, k, 'set')) return found;
+    }
+    dead.add(key);
+    return null;
+  }
+
+  const found = search(0, 0);
+  if (!found) return null;
+  const pool = [...hand];
+  const grab = (test) => pool.splice(pool.findIndex(test), 1)[0];
+  const groups = made.map((g) => g.types.map((t) => grab((id) => typeOf(id) === t)));
+  for (const t of wild.filter((x) => have[x] === 3).slice(0, found.triples)) groups.push([0, 1, 2].map(() => grab((id) => typeOf(id) === t)));
+  made.forEach((g, i) => { for (let k = 0; k < g.jokers; k++) groups[i].push(grab((id) => isWild(id, cut))); });
+  // jokers nothing asked for: their own group, or added where they fit
+  if (pool.length >= 3) groups.push(pool.splice(0));
+  for (const id of pool) {
+    groups.find((g) => classify([...g, id], cut) !== 'none' && pureCount(groups.map((x) => (x === g ? [...g, id] : x)), cut) >= 3)?.push(id);
+  }
+  const good = groups.flat().length === HAND && groups.every((g) => classify(g, cut) !== 'none') && pureCount(groups, cut) >= 3;
+  return good ? groups : null;
+}
+
+/* ---------- finished pure sequences among some cards ---------- */
+
+// The most pure sequences one suit can give. counts[r] is how many cards of rank r there are.
+function pureInSuit(counts) {
+  const memo = new Map();
+  const better = (a, b) => a.seqs > b.seqs || (a.seqs === b.seqs && a.used > b.used);
+  function from(lo) {
+    if (lo > 13) return { seqs: 0, used: 0, runs: [] };
+    const key = `${lo}:${counts.join('')}`;
+    if (memo.has(key)) return memo.get(key);
+    let best = from(lo + 1);
+    const offer = (ranks) => {
+      const rest = from(lo);
+      const option = { seqs: rest.seqs + Math.floor(ranks.length / 3), used: rest.used + ranks.length, runs: [ranks, ...rest.runs] };
+      if (better(option, best)) best = option;
+    };
+    const taken = [];
+    for (let q = lo; q <= (lo === 1 ? 13 : 14); q++) { // 14 is the Ace after the King
+      const r = q === 14 ? 1 : q;
+      if (!counts[r]) break;
+      counts[r]--;
+      taken.push(r);
+      if (taken.length >= 3) offer([...taken]);
+    }
+    for (const r of taken) counts[r]++;
+    if (counts[lo] >= 3) { // three identical cards
+      counts[lo] -= 3;
+      offer([lo, lo, lo]);
+      counts[lo] += 3;
+    }
+    memo.set(key, best);
+    return best;
+  }
+  return from(1).runs;
+}
+
+// Takes the finished pure sequences out of some cards: [sequences, the cards left over].
+export function pullPure(cards, cut) {
+  const left = [...cards];
+  const found = [];
+  for (const s of [0, 1, 3, 2]) {
+    const counts = new Array(14).fill(0);
+    for (const c of left) if (suitOf(c) === s) counts[rankOf(c)]++;
+    for (const ranks of pureInSuit(counts)) {
+      const group = ranks.map((r) => left.splice(left.findIndex((c) => suitOf(c) === s && rankOf(c) === r), 1)[0]);
+      // a joker on the end of a sequence that counts the same without it is more use elsewhere
+      const spare = (id) => isWild(id, cut) && Math.floor((group.length - 1) / 3) === Math.floor(group.length / 3) && group.length > 3;
+      if (spare(group[group.length - 1])) left.push(group.pop());
+      else if (spare(group[0])) left.push(group.shift());
+      found.push(group);
+    }
+  }
+  return [found, left];
+}
+
 // Is this a winning hand as the player has grouped it?
 export function checkWin(hand, groups, cut) {
   if (hand.length !== HAND) return { ok: false, why: 'A hand has 21 cards.' };

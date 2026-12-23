@@ -60,10 +60,15 @@ button:disabled{opacity:.38;cursor:default}
 #status{margin:0;max-width:240px;font-size:18px;font-weight:600;line-height:1.25}
 #status small{display:block;font-size:15px;font-weight:400;color:var(--muted)}
 #actions{display:flex;align-items:center;gap:6px;padding:2px 8px;flex-wrap:wrap;justify-content:flex-end}
-#tally{flex:1;min-width:150px;font-size:14px;color:var(--muted);line-height:1.2}
+#tallyrow{flex:1;min-width:150px;display:flex;align-items:center;justify-content:center;gap:8px}
+#tally{font-size:14px;color:var(--muted);line-height:1.2;min-width:0}
+#actions #pin{flex:none;min-height:28px;padding:0 10px;font-size:13px}
+#pin[aria-pressed=true]{border-color:var(--gold);color:var(--gold)}
+#soundbtn{line-height:1}
 #tally i{display:inline-block;width:10px;height:10px;border-radius:3px;margin:0 3px 0 0}
+#tally span{white-space:nowrap;margin-right:2px}
 #actions .btn{min-height:42px;padding:4px 14px;font-size:17px}
-#hand{position:relative;flex:1 1 0;min-height:112px;touch-action:none}
+#hand{position:relative;flex:1 1 0;min-height:112px;touch-action:none;-webkit-touch-callout:none}
 
 /* cards */
 .card{display:block;flex:none;position:relative;width:var(--cw);height:var(--ch);background:var(--cream);color:var(--ink);border-radius:7px;box-shadow:0 1px 5px rgba(0,0,0,.5);font-weight:700;line-height:1;text-align:left}
@@ -83,7 +88,7 @@ button:disabled{opacity:.38;cursor:default}
 #hand .card.sel{outline:3px solid var(--gold);outline-offset:-1px}
 #hand .card.new{box-shadow:0 0 0 2px var(--gold),0 0 12px var(--gold)}
 #hand .card.near{box-shadow:0 0 0 2px var(--gold),0 6px 14px rgba(0,0,0,.55)}
-#hand .card.dragging{transition:none;z-index:200!important;box-shadow:0 0 0 3px var(--gold),0 12px 24px rgba(0,0,0,.65)}
+#hand .card.dragging{transition:none;box-shadow:0 0 0 3px var(--gold),0 12px 24px rgba(0,0,0,.65)}
 #caret{position:absolute;left:0;top:0;width:6px;border-radius:3px;background:var(--gold);box-shadow:0 0 10px var(--gold);z-index:99;pointer-events:none}
 .back{background:radial-gradient(circle,var(--gold) 1.5px,transparent 2.5px) 0 0/9px 9px,#35418c;border:3px solid var(--cream);display:flex;align-items:center;justify-content:center}
 .back em{font-style:normal;background:var(--deep);color:var(--cream);border-radius:999px;padding:2px 7px;font-size:14px}
@@ -123,7 +128,8 @@ td.owe{background:rgba(244,165,28,.16);font-weight:700}
   #values{order:3;flex-basis:100%}
   #status{flex:1;min-width:0}
   #hand{min-height:200px}
-  #tally{flex-basis:100%;text-align:center}
+  #tallyrow{flex-basis:100%}
+  #tally{text-align:center}
   #actions{justify-content:center}
   .pile{--cw:58px;--ch:82px}
 }

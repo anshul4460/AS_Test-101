@@ -30,8 +30,10 @@ Items marked **(my call)** are ones you did not specify. Say if you want any cha
 
 On your turn, after taking a card, pick the card to throw and tap **Declare**. You win with either:
 
-- all 21 cards in valid groups, at least **3 of them pure**. A long pure run counts once for every 3 cards, so 6 in a row counts as two **(my call)**; or
+- all 21 cards in valid groups, at least **3 of them pure**. There is no upper limit: 4, 5 or even 7 pure sequences are fine. A long pure run counts once for every 3 cards, so 6 in a row counts as two **(my call)**; or
 - **8 identical pairs**. The other 5 cards can be anything.
+
+The app judges the cards, not how they are laid out on your screen: if any grouping of your 21 cards wins, the declaration stands.
 
 **Wrong declaration:** you pay 200 to each other player still in, you are out of that game, and your cards go back into the deck. If only one player is left, they win.
 

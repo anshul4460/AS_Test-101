@@ -1,5 +1,5 @@
 // The phone screen. It only ever receives this player's own cards from the table.
-import { HAND, RANKS, SUITS, rankOf, suitOf, isWild, valueKind, classify, pureCount, identicalPairs, netScore } from './rules.js';
+import { HAND, RANKS, SUITS, rankOf, suitOf, isWild, valueKind, classify, isPure, pureCount, identicalPairs, checkWin, winningGroups, pullPure, netScore } from './rules.js';
 
 const PREVIEW = !!window.PAPLOOED_PREVIEW;
 const EMOJI = ['👏', '😂', '😮', '😢', '🔥', '🤔'];
@@ -29,6 +29,9 @@ let spots = [];            // where each card sits, for dropping
 let drag = null;           // the card being dragged
 let layout = null;         // size of the fan as last drawn
 const cardEls = new Map();
+const HOLD_MS = 400;       // press this long on a pure sequence to pick all of it up
+let pin = ['left', 'right'].includes(store.get('paplooed:pin')) ? store.get('paplooed:pin') : 'off';
+let hinted = !!store.get('paplooed:hint');
 
 const suitMark = (s) => `${SUITS[s]}\uFE0E`;
 const short = (id) => RANKS[rankOf(id)] + suitMark(suitOf(id));
@@ -52,6 +55,53 @@ function toast(text, ms = 3500) {
 
 function screen(name) {
   for (const id of ['home', 'lobby', 'table']) $(id).hidden = id !== name;
+}
+
+/* ---------- sounds ---------- */
+let soundOn = store.get('paplooed:sound') !== false;
+let audio = null;
+// Phones only let a page make sound after it has been touched, so the first tap switches it on.
+function wake() {
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!soundOn || !Ctx) return;
+  audio ||= new Ctx();
+  if (audio.state !== 'running') audio.resume().catch(() => {});
+}
+for (const type of ['pointerdown', 'touchend', 'click', 'keydown']) addEventListener(type, wake, true);
+// coming back to the game after using another app
+document.addEventListener('visibilitychange', () => { if (!document.hidden && audio && audio.state !== 'running') audio.resume().catch(() => {}); });
+
+// Notes as [pitch, when], made here so there are no sound files to load.
+const CHIMES = {
+  turn: { notes: [[587.33, 0], [880, 0.16]], length: 0.9, volume: 0.22 },  // two soft rising notes
+  chat: { notes: [[1046.5, 0], [1318.5, 0.09]], length: 0.35, volume: 0.14 }, // a short, lighter pair
+};
+function play(name, after = 0) {
+  if (!soundOn || audio?.state !== 'running') return;
+  const { notes, length, volume } = CHIMES[name];
+  for (const [pitch, at] of notes) {
+    for (const [partial, share] of [[1, 1], [2, 0.25]]) { // a faint octave on top makes it ring like a bell
+      const start = audio.currentTime + after + at, end = start + length / partial;
+      const osc = audio.createOscillator(), gain = audio.createGain();
+      osc.frequency.value = pitch * partial;
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(volume * share, start + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, end);
+      osc.connect(gain).connect(audio.destination);
+      osc.start(start);
+      osc.stop(end + 0.02);
+    }
+  }
+}
+
+let rung = '';             // the turn already chimed for
+function turnNews() {
+  if (!myTurn()) return false;
+  const key = `${S.room}:${S.gameNo}:${S.game.turnNo}`;
+  if (key === rung) return false;
+  rung = key;
+  play('turn');
+  return true;
 }
 
 /* ---------- connection ---------- */
@@ -101,13 +151,39 @@ function onMessage(m) {
 }
 
 /* ---------- my arrangement ---------- */
+// Finished pure sequences first, each as its own group, then what is left by suit, jokers last.
 function sorted(hand, cut) {
-  const groups = [0, 1, 3, 2].map((s) => hand.filter((c) => suitOf(c) === s && !isWild(c, cut)).sort((a, b) => rankOf(a) - rankOf(b)));
-  groups.push(hand.filter((c) => isWild(c, cut)));
-  return groups.filter((g) => g.length);
+  const [pure, rest] = pullPure(hand, cut);
+  const groups = [0, 1, 3, 2].map((s) => rest.filter((c) => suitOf(c) === s && !isWild(c, cut)).sort((a, b) => rankOf(a) - rankOf(b)));
+  groups.push(rest.filter((c) => isWild(c, cut)));
+  return [...pure, ...groups.filter((g) => g.length)];
 }
 
 const saveArrange = () => store.set('paplooed:cards', { key: arrangeKey, groups: arrange });
+
+// "Keep pure": finished pure sequences stay at the start (left) or the end (right) of the hand.
+function applyPin() {
+  if (pin === 'off') return;
+  const { cut } = S.game;
+  const pure = [], other = [];
+  for (const group of arrange) {
+    const kind = classify(group, cut);
+    if (isPure(kind)) pure.push(group);
+    else if (kind === 'none') { // one finished inside a loose block comes out of it
+      const [found, rest] = pullPure(group, cut);
+      pure.push(...found);
+      if (rest.length) other.push(found.length ? rest : group);
+    } else other.push(group);
+  }
+  arrange = pin === 'left' ? [...pure, ...other] : [...other, ...pure];
+}
+// every change to the arrangement ends here
+function settle() { applyPin(); saveArrange(); }
+
+function drawPin() {
+  $('pin').textContent = `Keep pure: ${pin}`;
+  $('pin').setAttribute('aria-pressed', pin !== 'off');
+}
 
 function reconcile() {
   const g = S.game;
@@ -129,17 +205,24 @@ function reconcile() {
   const added = g.hand.filter((c) => !have.has(c));
   if (added.length) arrange.push(added);
   freshCard = g.drawn;
-  saveArrange();
+  settle();
 }
 
 /* ---------- drawing the table ---------- */
 function update() {
   const g = S.game;
-  chatNews();
-  if (!g) { screen('lobby'); drawLobby(); return; }
+  const chat = chatNews();
+  if (!g) { if (chat) play('chat'); screen('lobby'); drawLobby(); return; }
   screen('table');
   reconcile();
   drawTable();
+  const turn = turnNews();
+  if (chat) play('chat', turn ? 1 : 0); // after the turn chime, not on top of it
+  if (!hinted && arrange.some((x) => isPure(classify(x, g.cut)))) {
+    hinted = true;
+    store.set('paplooed:hint', true);
+    toast('Tip: press and hold a pure sequence to move all of it at once.', 6000);
+  }
   if (g.over && shownResult !== S.gameNo) { shownResult = S.gameNo; showResults(); }
   else if (!g.over && sheet === 'results') closeSheet();
   else if (sheet === 'results') showResults();
@@ -255,15 +338,17 @@ function cardFace(id, cut, node) {
 function drawTally() {
   const g = S.game;
   const playing = arrange.length > 0;
-  for (const id of ['group', 'sort', 'throw', 'declare']) $(id).hidden = !playing;
+  for (const id of ['pin', 'group', 'sort', 'throw', 'declare']) $(id).hidden = !playing;
   if (!playing) { $('tally').textContent = ''; return; }
   const kinds = arrange.map((x) => classify(x, g.cut));
   const pure = pureCount(arrange, g.cut);
   const loose = arrange.reduce((n, x, i) => n + (kinds[i] === 'none' ? x.length : 0), 0);
   const pairs = identicalPairs(g.hand);
   const dot = (v) => { const i = el('i'); i.style.background = `var(--${v})`; return i; };
-  $('tally').replaceChildren(dot('pure'), `Pure ${pure}${pure >= 3 ? ' ✓' : ' of 3'}  `, dot('run'), `Run/set ${kinds.filter((k) => k === 'run' || k === 'set').length}  `,
-    dot('loose'), `Loose ${loose}`, pairs >= 5 ? `  · Pairs ${pairs} of 8` : '');
+  const item = (...parts) => { const span = el('span'); span.append(...parts); return span; }; // a key never parts from its label
+  $('tally').replaceChildren(item(dot('pure'), `Pure ${pure}${pure >= 3 ? ' ✓' : ' of 3'}`), ' ',
+    item(dot('run'), `Run/set ${kinds.filter((k) => k === 'run' || k === 'set').length}`), ' ',
+    item(dot('loose'), `Loose ${loose}`), ...(pairs >= 5 ? [' ', item(`· Pairs ${pairs} of 8`)] : []));
   $('group').disabled = picked.size === 0;
   const act = myTurn() && g.hasDrawn && picked.size === 1;
   $('throw').disabled = !act;
@@ -366,30 +451,42 @@ function drawHand() {
   place();
 }
 
-// Where a held card would go if let go now. The preview and the drop both use this.
-function aim(id, px, py) {
-  const rest = arrange.map((x) => x.filter((c) => c !== id)).filter((x) => x.length);
+// Where the held card, or whole set, would go if let go now. The preview and the drop both use this.
+function aim(ids, px, py) {
+  const rest = arrange.map((x) => x.filter((c) => !ids.includes(c))).filter((x) => x.length);
   let near = null;
   for (const s of spots) {
-    if (s.id === id) continue;
+    if (ids.includes(s.id)) continue;
     const d = Math.hypot(s.cx - px, s.cy - py);
     if (!near || d < near.d) near = { ...s, d };
   }
-  if (!near) return { groups: [[id]], near: null };
+  if (!near) return { groups: [[...ids]], near: null };
   // well away from the others: it starts a group of its own
-  if (near.d > layout.cw * 1.35) return { groups: px < near.cx ? [[id], ...rest] : [...rest, [id]], near: null };
+  if (near.d > layout.cw * 1.35) return { groups: px < near.cx ? [[...ids], ...rest] : [...rest, [...ids]], near: null };
   let gi = rest.findIndex((x) => x.includes(near.id));
-  const after = px > near.cx;
-  let at = rest[gi].indexOf(near.id) + (after ? 1 : 0);
-  // Between two groups it is unclear which one was meant, so take the one this card completes.
-  const completes = (x) => !!x && classify([...x, id], S.game.cut) !== 'none';
+  let at = rest[gi].indexOf(near.id) + (px > near.cx ? 1 : 0);
+  const groups = rest.map((x) => [...x]);
+  const alone = (n) => { groups.splice(n, 0, [...ids]); return { groups, near }; };
+  const front = at * 2 <= rest[gi].length; // nearer the start of that group than its end
+  // a whole set goes between groups, never inside one
+  if (ids.length > 1) return alone(front ? gi : gi + 1);
+  const [id] = ids;
+  const kind = (x) => classify(x, S.game.cut);
+  const completes = (x) => !!x && kind([...x, id]) !== 'none';
   if (!completes(rest[gi])) {
+    // Between two groups it is unclear which one was meant, so take the one this card completes.
     if (at === 0 && completes(rest[gi - 1])) { gi -= 1; at = rest[gi].length; }
     else if (at === rest[gi].length && completes(rest[gi + 1])) { gi += 1; at = 0; }
+    else if (kind(rest[gi]) !== 'none') {
+      // A finished group is left whole: the card goes beside it, into an unfinished neighbour or on its own.
+      const next = front ? gi - 1 : gi + 1;
+      if (!rest[next] || kind(rest[next]) !== 'none') return alone(front ? gi : gi + 1);
+      gi = next;
+      at = front ? rest[gi].length : 0;
+    }
   }
-  const groups = rest.map((x) => [...x]);
   groups[gi].splice(at, 0, id);
-  return { groups, near, after };
+  return { groups, near };
 }
 
 // How the cards around the landing place grow and part: [steps away, size, sideways, outwards]
@@ -400,12 +497,17 @@ const SWELL = [[-1, 1.3, -0.5, 0.1], [1, 1.3, 0.5, 0.1], [-2, 1.12, -0.24, 0.04]
 function place() {
   if (!layout) return;
   const { W, cw, ch, R } = layout;
-  const held = drag?.moved ? drag.id : null;
-  const aimed = held !== null && !drag.throwing ? aim(held, drag.px, drag.py) : null;
+  const held = drag?.moved ? drag.ids : [];
+  const aimed = held.length && !drag.throwing ? aim(held, drag.px, drag.py) : null;
   const order = aimed?.near ? aimed.groups.flat() : [];
-  const at = order.indexOf(held);
+  const from = order.indexOf(held[0]), to = from + held.length - 1;
   const swell = new Map();
-  if (at >= 0) for (const [d, scale, side, out] of SWELL) if (order[at + d] !== undefined) swell.set(order[at + d], { scale, side, out });
+  if (from >= 0) {
+    for (const [d, scale, side, out] of SWELL) {
+      const id = order[(d < 0 ? from : to) + d];
+      if (id !== undefined) swell.set(id, { scale, side, out });
+    }
+  }
 
   for (const s of spots) {
     const node = cardEls.get(s.id);
@@ -417,19 +519,22 @@ function place() {
     const cx = clamp(W / 2 + radius * Math.sin(phi), half + 1, W - half - 1);
     const cy = s.hub - radius * Math.cos(phi);
     node.classList.toggle('near', scale > 1.2);
-    node.style.zIndex = scale > 1 ? 100 + Math.round(scale * 10) : s.z;
     // a card under the finger stays there, even if news from the table redraws the hand
-    if (s.id !== held) node.style.transform = `translate(${cx - cw / 2}px,${cy - ch / 2}px) rotate(${phi}rad) scale(${scale})`;
+    if (held.includes(s.id)) continue;
+    node.style.zIndex = scale > 1 ? 100 + Math.round(scale * 10) : s.z;
+    node.style.transform = `translate(${cx - cw / 2}px,${cy - ch / 2}px) rotate(${phi}rad) scale(${scale})`;
   }
 
   // a gold marker in the gap
   let caret = $('caret');
-  if (at < 0) { caret?.remove(); return; }
+  if (from < 0) { caret?.remove(); return; }
   if (!caret) { caret = el('div'); caret.id = 'caret'; $('hand').append(caret); }
-  const left = spots.find((s) => s.id === order[at - 1]), right = spots.find((s) => s.id === order[at + 1]);
-  const near = aimed.near;
-  const phi = left && right && left.row === right.row ? (left.phi + right.phi) / 2 : near.phi + ((aimed.after ? 0.45 : -0.45) * cw) / R;
-  const hub = left && right && left.row === right.row ? left.hub : near.hub;
+  const left = spots.find((s) => s.id === order[from - 1]), right = spots.find((s) => s.id === order[to + 1]);
+  const half = (0.45 * cw) / R;
+  let phi, hub;
+  if (left && right && left.row === right.row) { phi = (left.phi + right.phi) / 2; hub = left.hub; }
+  else if (right && (!left || right.row === aimed.near.row)) { phi = right.phi - half; hub = right.hub; }
+  else { const by = left || aimed.near; phi = by.phi + half; hub = by.hub; }
   const r = R + 0.1 * ch;
   caret.style.height = `${ch * 1.2}px`;
   caret.style.transform = `translate(${W / 2 + r * Math.sin(phi) - 3}px,${hub - r * Math.cos(phi) - ch * 0.6}px) rotate(${phi}rad)`;
@@ -447,48 +552,87 @@ const fingerAt = (e) => {
   return { x: e.clientX - box.left, y: e.clientY - box.top, aimY: e.clientY - box.top - layout.ch * 0.15 };
 };
 
+// puts what is being held just above the finger and shows where it would land
+function follow(e) {
+  const { W, cw, ch } = layout;
+  const f = fingerAt(e);
+  drag.px = f.x;
+  drag.py = f.aimY;
+  const n = drag.ids.length;
+  drag.throwing = n === 1 && canThrow() && inside(e, $('open'));
+  const size = n === 1 ? 1.22 : 1.05;
+  const step = n === 1 ? 0 : Math.min(cw * 0.5, (W - cw * size - 8) / (n - 1)); // a set stays readable, side by side
+  const reach = (step * (n - 1) + cw * size) / 2 + 1;
+  const mid = clamp(f.x, reach, Math.max(reach, W - reach));
+  drag.ids.forEach((id, i) => {
+    const node = cardEls.get(id);
+    if (!node) return;
+    node.classList.add('dragging');
+    node.style.zIndex = 200 + i;
+    node.style.transform = `translate(${mid + (i - (n - 1) / 2) * step - cw / 2}px,${f.y - ch * 1.6}px) scale(${size})`;
+  });
+  $('open').classList.toggle('over', drag.throwing);
+  place();
+}
+function letGo() {
+  clearTimeout(drag.hold);
+  for (const id of drag.ids) cardEls.get(id)?.classList.remove('dragging');
+  drag = null;
+  $('open').classList.remove('over');
+}
+
 $('hand').addEventListener('pointerdown', (e) => {
   const node = e.target.closest('.card');
   if (!node || drag) return;
   e.preventDefault();
   node.setPointerCapture(e.pointerId);
-  drag = { id: Number(node.dataset.id), node, x: e.clientX, y: e.clientY, moved: false, pointer: e.pointerId };
+  const id = Number(node.dataset.id);
+  drag = { id, ids: [id], x: e.clientX, y: e.clientY, last: e, moved: false, pointer: e.pointerId };
+  // holding still on a card of a finished pure sequence picks up all of it
+  const set = arrange.find((x) => x.includes(id));
+  if (set && isPure(classify(set, S.game.cut))) {
+    drag.hold = setTimeout(() => {
+      if (!drag) return;
+      drag.ids = [...set];
+      drag.moved = true;
+      navigator.vibrate?.(20);
+      follow(drag.last);
+    }, HOLD_MS);
+  }
 });
 $('hand').addEventListener('pointermove', (e) => {
   if (!drag || e.pointerId !== drag.pointer) return;
-  if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 9) return;
-  drag.moved = true;
-  const { W, cw, ch } = layout;
-  const f = fingerAt(e);
-  drag.px = f.x;
-  drag.py = f.aimY;
-  drag.throwing = canThrow() && inside(e, $('open'));
-  drag.node.classList.add('dragging');
-  // the held card floats above the finger, so the cards it is going between stay in view
-  drag.node.style.transform = `translate(${clamp(f.x, cw * 0.62, W - cw * 0.62) - cw / 2}px,${f.y - ch * 1.6}px) scale(1.22)`;
-  $('open').classList.toggle('over', drag.throwing);
-  place();
+  drag.last = e;
+  if (!drag.moved) {
+    if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 9) return;
+    clearTimeout(drag.hold); // moved before the hold was up: just this card
+    drag.moved = true;
+  }
+  follow(e);
 });
 function drop(e) {
   if (!drag || e.pointerId !== drag.pointer) return;
-  const { id, node, moved } = drag;
-  drag = null;
-  node.classList.remove('dragging');
-  $('open').classList.remove('over');
-  if (!cardEls.has(id) || !S.game?.hand?.includes(id)) { drawHand(); return; }
+  const { id, ids, moved } = drag;
+  const still = Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 9;
+  letGo();
+  // a set that was lifted and put straight back stays where it was
+  if ((ids.length > 1 && still) || !ids.every((c) => cardEls.has(c) && S.game?.hand?.includes(c))) { drawHand(); return; }
   if (!moved) {
     if (picked.has(id)) picked.delete(id); else picked.add(id);
     drawHand();
     return;
   }
-  if (canThrow() && inside(e, $('open'))) { throwCard(id); drawHand(); return; }
+  if (ids.length === 1 && canThrow() && inside(e, $('open'))) { throwCard(id); drawHand(); return; }
   const f = fingerAt(e);
-  arrange = aim(id, f.x, f.aimY).groups;
-  saveArrange();
+  arrange = aim(ids, f.x, f.aimY).groups;
+  const asDropped = JSON.stringify(arrange);
+  settle();
+  if (ids.length > 1 && JSON.stringify(arrange) !== asDropped) toast(`Pure sequences stay on the ${pin} while “Keep pure” is on.`);
   drawHand();
 }
 $('hand').addEventListener('pointerup', drop);
-$('hand').addEventListener('pointercancel', () => { drag?.node.classList.remove('dragging'); drag = null; $('open').classList.remove('over'); drawHand(); });
+$('hand').addEventListener('pointercancel', () => { if (drag) { letGo(); drawHand(); } });
+$('hand').addEventListener('contextmenu', (e) => e.preventDefault()); // a long press must not open a menu
 $('hand').addEventListener('keydown', (e) => {
   const node = e.target.closest('.card');
   if (!node || (e.key !== 'Enter' && e.key !== ' ')) return;
@@ -511,10 +655,20 @@ $('group').onclick = () => {
   arrange.splice(where, 0, chosen);
   arrange = arrange.filter((x) => x.length);
   picked.clear();
-  saveArrange();
+  settle();
   drawHand();
 };
-$('sort').onclick = () => { arrange = sorted(S.game.hand, S.game.cut); picked.clear(); saveArrange(); drawHand(); };
+$('sort').onclick = () => { arrange = sorted(S.game.hand, S.game.cut); picked.clear(); settle(); drawHand(); };
+$('pin').onclick = () => {
+  pin = pin === 'off' ? 'left' : pin === 'left' ? 'right' : 'off';
+  store.set('paplooed:pin', pin);
+  drawPin();
+  toast(pin === 'left' ? 'Pure sequences now stay at the start of your hand, on the left.'
+    : pin === 'right' ? 'Pure sequences now stay at the end of your hand, on the right.' : 'Pure sequences stay where you put them.');
+  settle();
+  drawHand();
+};
+drawPin();
 $('throw').onclick = () => { const [id] = picked; if (id !== undefined && canThrow()) throwCard(id); };
 $('stock').onclick = () => net.send({ t: 'draw', from: 'stock' });
 $('open').onclick = () => net.send({ t: 'draw', from: 'open' });
@@ -537,12 +691,15 @@ $('declare').onclick = () => {
   const kinds = groups.map((x) => classify(x, S.game.cut));
   const pure = pureCount(groups, S.game.cut);
   const loose = groups.reduce((n, x, i) => n + (kinds[i] === 'none' ? x.length : 0), 0);
-  const pairs = identicalPairs(S.game.hand.filter((c) => c !== finish));
-  const summary = pairs >= 8 ? `You hold ${pairs} identical pairs.` : `Your groups: ${pure} pure, ${loose} cards not in a valid group.`;
+  const rest = S.game.hand.filter((c) => c !== finish);
+  const pairs = identicalPairs(rest);
+  const wins = checkWin(rest, groups, S.game.cut).ok || !!winningGroups(rest, S.game.cut);
+  const summary = pairs >= 8 ? `You hold ${pairs} identical pairs.`
+    : wins ? 'Your cards make a winning hand.' : `Your groups: ${pure} pure, ${loose} cards not in a valid group.`;
   openSheet('declare',
     el('h2', '', `Throw ${short(finish)} and declare?`),
     el('p', '', summary),
-    el('p', '', 'A wrong declaration costs you 200 points to each other player, and you sit out the rest of the game.'),
+    ...(wins ? [] : [el('p', '', 'A wrong declaration costs you 200 points to each other player, and you sit out the rest of the game.')]),
     foot(button('Not yet', closeSheet), button('Declare', () => {
       closeSheet();
       picked.clear();
@@ -659,11 +816,26 @@ function showChat() {
 }
 $('chatbtn').onclick = showChat;
 
+// shows new messages from the others; true if there were any
 function chatNews() {
-  const last = S.chat.length ? S.chat[S.chat.length - 1].n : 0;
-  if (seenChat !== null) for (const c of S.chat) if (c.n > seenChat && c.id !== S.you) toast(`${nameOf(c.id)}: ${c.text}`);
-  seenChat = last;
+  const fresh = seenChat === null ? [] : S.chat.filter((c) => c.n > seenChat && c.id !== S.you);
+  for (const c of fresh) toast(`${nameOf(c.id)}: ${c.text}`);
+  seenChat = S.chat.length ? S.chat[S.chat.length - 1].n : 0;
+  return fresh.length > 0;
 }
+
+function drawSound() {
+  $('soundbtn').textContent = soundOn ? '🔔' : '🔕';
+  $('soundbtn').setAttribute('aria-label', soundOn ? 'Sounds are on. Tap to mute.' : 'Sounds are off. Tap to turn on.');
+}
+$('soundbtn').onclick = () => {
+  soundOn = !soundOn;
+  store.set('paplooed:sound', soundOn);
+  drawSound();
+  toast(soundOn ? 'Sounds on' : 'Sounds off', 1500);
+  if (soundOn) { wake(); audio?.resume().then(() => play('turn')); } // so you hear what it sounds like
+};
+drawSound();
 
 /* ---------- home and lobby ---------- */
 function enter(msg) {

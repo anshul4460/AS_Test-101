@@ -1,6 +1,6 @@
 // One game (deal to declaration). No timers or network here, so it can be tested directly.
 import {
-  HAND, DECK_SIZE, WRONG_PENALTY, DROP_PENALTY, checkWin, bestArrangement, valuePoints,
+  HAND, DECK_SIZE, WRONG_PENALTY, DROP_PENALTY, checkWin, winningGroups, bestArrangement, valuePoints,
 } from './rules.js';
 
 export function shuffle(a, rnd = Math.random) {
@@ -91,19 +91,25 @@ export function declare(g, p, finish, groups) {
   if (used.length !== hand.length || new Set(used).size !== used.length || !used.every((c) => hand.includes(c))) {
     return no('Your groups are out of date. Try again.');
   }
-  const res = checkWin(hand, groups, g.cut);
+  let res = checkWin(hand, groups, g.cut);
+  let shown = groups;
+  if (!res.ok) {
+    // the cards decide, not how they were grouped on screen
+    const found = winningGroups(hand, g.cut);
+    if (found) { res = { ok: true, by: 'sequences' }; shown = found; }
+  }
   if (res.ok) {
     g.hands[p] = hand;
     g.open.push(finish);
     g.lastThrow = { card: finish, by: p };
     g.log.push({ p, act: 'declared' });
-    finishGame(g, p, res.by, groups);
+    finishGame(g, p, res.by, shown);
     return { ok: true, won: true };
   }
   for (const q of stillIn(g)) if (q !== p) g.transfers.push({ from: p, to: q, pts: WRONG_PENALTY, why: 'wrong' });
   g.log.push({ p, act: 'wrong' });
   leave(g, p, 'wrong');
-  return { ok: true, won: false, why: res.why };
+  return { ok: true, won: false, why: 'No way of grouping these cards makes a winning hand.' };
 }
 
 // A player leaves the game: their cards go back into the deck.

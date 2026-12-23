@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  classify, checkWin, bestArrangement, valuePoints, points, isWild, addToLedger, netScore, isPure, HAND,
+  classify, checkWin, winningGroups, pullPure, pureCount, bestArrangement, valuePoints, points, isWild, addToLedger, netScore, isPure, HAND,
 } from '../public/rules.js';
-import { card, cards, hand } from './helpers.js';
+import { card, cards, hand, randomWin } from './helpers.js';
 
 
 const CUT = card('7H', 2); // every 7 is a joker; 8♥ paplu, 7♥ tiplu, 6♥ jhiplu
@@ -186,4 +186,48 @@ test('a long pure run counts once for every 3 cards in it', () => {
   assert.deepEqual(checkWin(h.all, h.groups, CUT), { ok: true, by: 'sequences' });
   const short = hand('AS 2S 3S 4S 5S', 'KS KD 7C', '8H 8C 8D', '10H JH QH', '2C 3C 7D', '6D 6C 6H', '9C 9D');
   assert.equal(checkWin(short.all, short.groups, CUT).ok, false);
+});
+
+const sound = (groups, held, cut) => {
+  assert.deepEqual([...groups.flat()].sort((a, b) => a - b), [...held].sort((a, b) => a - b), 'uses every card once');
+  assert.ok(groups.every((g) => classify(g, cut) !== 'none'), 'every group is valid');
+  assert.ok(pureCount(groups, cut) >= 3, 'three pure sequences');
+};
+
+test('seven pure sequences lumped together by suit still win', () => {
+  const cut = card('8H', 2);
+  const held = cards('2S 3S 4S 8S 9S 10S 5H 6H 7H JH QH KH 2D 3D 4D 9C 10C JC QC KC AC');
+  const found = winningGroups(held, cut);
+  sound(found, held, cut);
+  assert.equal(pureCount(found, cut), 7);
+});
+
+test('every winning hand is recognised, however it is grouped', () => {
+  let seed = 11;
+  const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  for (let i = 0; i < 1500; i++) {
+    const { cut, groups, all } = randomWin(rnd);
+    assert.ok(checkWin(all, groups, cut).ok, `generated hand ${i} should win as grouped`);
+    const found = winningGroups(all, cut);
+    assert.ok(found, `hand ${i} not recognised: ${all.join(',')} cut ${cut}`);
+    sound(found, all, cut);
+  }
+});
+
+test('a hand that cannot make three pure sequences, or leaves a card over, does not win', () => {
+  const two = cards('AS 2S 3S 4D 5D 6D KS KD 7S 8H 8C 8D 2C 3C 7D QS QH QC 10D 10C 10S');
+  assert.equal(winningGroups(two, CUT), null);
+  const stray = cards('AS 2S 3S 10H JH QH 4D 5D 6D 9C 9C 9C 8H 8C 8D KS KD KH 2C 4H 9D');
+  assert.equal(winningGroups(stray, CUT), null);
+});
+
+test('finished pure sequences are found inside a suit block, as many as there are', () => {
+  const names = (held) => { const [found, left] = pullPure(cards(held), CUT); return [found.map((g) => g.length), left.length]; };
+  assert.deepEqual(names('3S 4S 5S 9S 10S JS KS'), [[3, 3], 1]);
+  assert.deepEqual(names('3S 4S 5S 5S 6S 7S'), [[3, 3], 0]);       // the two 5s make two sequences
+  assert.deepEqual(names('3S 4S 5S 6S 8S'), [[4], 1]);             // a longer run stays together
+  assert.deepEqual(names('QS KS AS 2S'), [[3], 1]);                // A after K, not around it
+  assert.deepEqual(names('4S 5S 6S 7S'), [[3], 1]);                // the joker 7 on the end is left free
+  assert.deepEqual(names('5S 6S 7S'), [[3], 0]);                   // unless the sequence needs it
+  assert.deepEqual(names('9C 9C 9C 2D'), [[3], 1]);
 });

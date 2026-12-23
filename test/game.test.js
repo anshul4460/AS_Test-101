@@ -193,3 +193,18 @@ test('coming back under the same name after leaving keeps the seat and the point
   assert.equal(room.players.length, 3);
   assert.equal(room.join({ name: 'P0' }).player.name, 'P0 2', 'a second person with a seated name is numbered');
 });
+
+test('declaring with more than three pure sequences wins even when they are grouped by suit', () => {
+  const mine = cards('2S 3S 4S 8S 9S 10S 5H 6H 7H JH QH KH 2D 3D 4D 9C 10C JC QC KC AC');
+  const cut = card('8H', 2);
+  const open = card('5C', 2);
+  const rest = [...Array(156).keys()].filter((c) => ![...mine, cut, open].includes(c));
+  const deck = [...mine, ...rest.splice(0, 21), cut, open, ...rest];
+  const g = newGame({ seats: ['a', 'b'], dealer: 1, deck, rnd: seeded(3) });
+  draw(g, 'a', 'open');
+  const bySuit = [mine.slice(0, 6), mine.slice(6, 12), mine.slice(12, 15), mine.slice(15)];
+  assert.deepEqual(declare(g, 'a', open, bySuit), { ok: true, won: true });
+  assert.equal(g.over.winner, 'a');
+  assert.equal(g.over.players.a.groups.length, 7);
+  assert.ok(!g.transfers.some((t) => t.why === 'wrong'));
+});
