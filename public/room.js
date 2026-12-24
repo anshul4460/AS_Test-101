@@ -2,10 +2,15 @@
 // The server runs one of these per table; the preview runs one inside the browser.
 import { DROP_AFTER_MS, addToLedger } from './rules.js';
 import { newGame, draw, discard, declare, dropOffline, abandon, stillIn, view } from './game.js';
+import { VOICE_RATE, VOICE_MAX } from './voice.js';
 
 export const MAX_PLAYERS = 6;
 export const EMOJI = ['👏', '😂', '😮', '😢', '🔥', '🤔'];
 const clean = (s, max) => String(s ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max);
+export const CLIPS_KEPT = 5; // voice notes held for each table
+const NOBODY = 'The player you chose is no longer at the table.';
+// a message with no list of names is for everyone
+const reads = (c, id) => !c.to || c.id === id || c.to.includes(id);
 
 export class Room {
   constructor({ code, send, rnd = Math.random, newId, preview = false }) {
@@ -19,6 +24,7 @@ export class Room {
     this.dealerId = null;
     this.hostId = null;
     this.chat = [];
+    this.clips = new Map(); // voice notes, by message number
     this.turnMs = 0;
     this.turnNo = 0;
   }
@@ -68,12 +74,15 @@ export class Room {
     else if (m.t === 'declare' && g) res = declare(g, id, m.finish, m.groups);
     else if (m.t === 'end') res = this.end(id);
     else if (m.t === 'say') res = this.say(p, m);
+    else if (m.t === 'voice') res = this.voice(p, m);
+    else if (m.t === 'clip') { this.sendClip(p.id, m.n); return; }
     else if (m.t === 'remove') res = this.remove(id, m.id);
     else if (m.t === 'leave') res = this.leave(p);
     else return;
-    if (res.error) this.send(id, { t: 'error', msg: res.error });
+    if (res.error) this.send(id, { t: 'error', msg: res.error, ...(m.t === 'voice' && { voice: true }) });
     else {
       if (m.t === 'declare' && !res.won) this.send(id, { t: 'error', msg: `Wrong declaration. ${res.why} You are out of this game.` });
+      if (m.t === 'voice') this.send(id, { t: 'sent' });
       this.book();
       this.broadcast();
     }
@@ -107,10 +116,53 @@ export class Room {
     const emoji = EMOJI.includes(m.emoji) ? m.emoji : null;
     const text = emoji || clean(m.text, 80);
     if (!text) return { error: 'Type a message first.' };
-    this.chat.push({ n: (this.chat.at(-1)?.n || 0) + 1, id: p.id, text });
-    this.chat = this.chat.slice(-20);
+    const to = this.audience(p, m.to);
+    if (to === false) return { error: NOBODY };
+    this.post({ id: p.id, text }, to);
     return { ok: true };
   }
+
+  // Who a message is for: null for everyone, or the chosen players. False if none of them is
+  // here, so that something meant for one person never goes to the whole table instead.
+  audience(p, to) {
+    if (to === undefined || to === null) return null;
+    const ids = Array.isArray(to) ? [...new Set(to)].filter((id) => id !== p.id && this.find(id)) : [];
+    return ids.length ? ids : false;
+  }
+
+  post(message, to) {
+    const c = { n: (this.chat.at(-1)?.n || 0) + 1, ...message, ...(to && { to }) };
+    this.chat.push(c);
+    while (this.chat.length > 20) this.clips.delete(this.chat.shift().n);
+    return c;
+  }
+
+  voice(p, m) {
+    if (!m.audio?.length || m.audio.length > VOICE_MAX) return { error: 'A voice note can be up to 20 seconds.' };
+    const to = this.audience(p, m.to);
+    if (to === false) return { error: NOBODY };
+    const c = this.post({ id: p.id, voice: Math.max(1, Math.round(m.audio.length / VOICE_RATE)) }, to);
+    this.clips.set(c.n, m.audio);
+    while (this.clips.size > CLIPS_KEPT) this.forget(this.clips.keys().next().value);
+    // the sound goes out ahead of the news of it, so it is there to play at once
+    for (const q of this.players) if (q.online && !q.bot && q.id !== p.id && reads(c, q.id)) this.send(q.id, { t: 'clip', n: c.n, audio: m.audio });
+    return { ok: true };
+  }
+
+  sendClip(id, n) {
+    const c = this.chat.find((x) => x.n === n);
+    const audio = c && reads(c, id) && this.clips.get(c.n);
+    this.send(id, audio ? { t: 'clip', n, audio } : { t: 'error', msg: 'That voice note is no longer available.' });
+  }
+
+  forget(n) {
+    this.clips.delete(n);
+    const c = this.chat.find((x) => x.n === n);
+    if (c) c.gone = true;
+  }
+
+  clipBytes() { return [...this.clips.values()].reduce((sum, a) => sum + a.length, 0); }
+  dropClips() { for (const n of [...this.clips.keys()]) this.forget(n); }
 
   remove(by, id) {
     const p = this.find(id);
@@ -177,7 +229,7 @@ export class Room {
       players: this.players.map((p) => ({ id: p.id, name: p.name, online: !!p.online })),
       names: this.names,
       ledger: this.ledger,
-      chat: this.chat,
+      chat: this.chat.filter((c) => reads(c, id)),
       game: this.game ? view(this.game, id) : null,
     };
   }

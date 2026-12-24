@@ -4,10 +4,11 @@ import { readFile } from 'node:fs/promises';
 import { randomBytes, randomInt } from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import { Room } from './public/room.js';
+import { pack, unpack, VOICE_MAX } from './public/voice.js';
 
 const PORT = Number(process.env.PORT) || 3000;
 const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8' };
-const FILES = new Set(['index.html', 'style.css', 'app.js', 'rules.js', 'preview.html', 'preview.js', 'room.js', 'game.js']);
+const FILES = new Set(['index.html', 'style.css', 'app.js', 'rules.js', 'preview.html', 'preview.js', 'room.js', 'game.js', 'voice.js']);
 const rooms = new Map();
 const sockets = new Map(); // "CODE:playerId" -> socket
 
@@ -37,11 +38,19 @@ function newCode() {
   return code;
 }
 
-const wss = new WebSocketServer({ server, maxPayload: 8192 });
+const MAX_TEXT = 8192;           // the largest ordinary message
+const MAX_HELD = 40 * 1024 * 1024; // voice notes kept across all tables
+const wss = new WebSocketServer({ server, maxPayload: VOICE_MAX + 4096 }); // only voice notes are bigger than MAX_TEXT
+function makeRoomForVoice() {
+  let held = 0;
+  for (const r of rooms.values()) held += r.clipBytes();
+  if (held > MAX_HELD) for (const r of rooms.values()) r.dropClips();
+}
 wss.on('connection', (ws) => {
   let room = null;
   let me = null;
   let allowance = 30; // simple flood guard, refilled below
+  let spoke = 0;      // when this connection last sent a voice note
   ws.alive = true;
   // a broken or oversized message closes that one connection; unhandled, it would stop the server
   ws.on('error', () => {});
@@ -49,12 +58,30 @@ wss.on('connection', (ws) => {
   ws.refill = () => { allowance = Math.min(30, allowance + 10); };
   const say = (msg) => ws.readyState === 1 && ws.send(JSON.stringify(msg));
 
-  ws.on('message', (data) => {
+  const voice = (data) => {
+    const m = room && unpack(data);
+    if (m?.t !== 'voice') return;
+    if (Date.now() - spoke < 3000) { say({ t: 'error', msg: 'Wait a few seconds before the next voice note.', voice: true }); return; }
+    spoke = Date.now();
+    try {
+      makeRoomForVoice();
+      room.handle(me, { t: 'voice', to: m.to, audio: m.audio });
+    } catch (err) {
+      console.error(err);
+      say({ t: 'error', msg: 'Something went wrong. Try again.', voice: true });
+    }
+  };
+
+  ws.on('message', (data, isBinary) => {
+    ws.alive = true;
     if (--allowance < 0) return;
+    if (isBinary) { voice(data); return; }
+    if (data.length > MAX_TEXT) { ws.close(1009, 'too big'); return; }
     let m;
     try { m = JSON.parse(data.toString()); } catch { return; }
     if (!m || typeof m !== 'object') return;
     if (m.t === 'ping') { say({ t: 'pong' }); return; } // how a screen checks its connection still works
+    if (m.t === 'voice') return; // sound only comes as bytes
     try {
       if (m.t === 'create' || m.t === 'join') {
         if (room) return;
@@ -64,7 +91,7 @@ wss.on('connection', (ws) => {
           const code = newCode();
           target = new Room({ code, rnd, newId, send: (id, msg) => {
             const s = sockets.get(`${code}:${id}`);
-            if (s && s.readyState === 1) s.send(JSON.stringify(msg));
+            if (s && s.readyState === 1) s.send(msg.t === 'clip' ? pack({ t: 'clip', n: msg.n }, msg.audio) : JSON.stringify(msg));
           } });
         } else {
           target = rooms.get(String(m.room || '').toUpperCase());

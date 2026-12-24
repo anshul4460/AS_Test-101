@@ -1,5 +1,6 @@
 // The phone screen. It only ever receives this player's own cards from the table.
 import { HAND, RANKS, SUITS, rankOf, suitOf, isWild, valueKind, classify, isPure, pureCount, identicalPairs, checkWin, winningGroups, pullPure, netScore, roundTotal } from './rules.js';
+import { VOICE_RATE, VOICE_SECONDS, encodeVoice, toWav, pack, unpack } from './voice.js';
 
 const PREVIEW = !!window.PAPLOOED_PREVIEW;
 const EMOJI = ['👏', '😂', '😮', '😢', '🔥', '🤔'];
@@ -25,6 +26,14 @@ let freshCard = null;
 let sheet = '';
 let shownResult = 0;
 let seenChat = null;
+const sendTo = new Set();  // who my messages go to; empty means everyone
+let rec = null;            // the voice note being recorded
+let unheard = [];          // voice notes from others not yet played, oldest first
+const clips = new Map();   // message number -> sound ready to play
+let playing = 0;           // the number of the note being played
+let plays = 0;             // counts presses of play, to tell an old failure from a new one
+let wanted = 0;            // a note asked for again, to be played when it arrives
+let clipRoom = '';
 let spots = [];            // where each card sits, for dropping
 let drag = null;           // the card being dragged
 let layout = null;         // size of the fan as last drawn
@@ -80,7 +89,7 @@ const CHIMES = {
   chat: { notes: [[1046.5, 0], [1318.5, 0.09]], length: 0.35, volume: 0.14 }, // a short, lighter pair
 };
 function play(name, after = 0) {
-  if (!soundOn || audio?.state !== 'running') return;
+  if (!soundOn || rec || audio?.state !== 'running') return; // not into an open mic
   const { notes, length, volume } = CHIMES[name];
   for (const [pitch, at] of notes) {
     for (const [partial, share] of [[1, 1], [2, 0.25]]) { // a faint octave on top makes it ring like a bell
@@ -111,17 +120,24 @@ function turnNews() {
 function socketNet(onMessage) {
   let ws, hello = null, wait = 500, retry = 0, elsewhere = false;
   let opened = 0, heard = 0, pinged = 0, asked = 0; // asked: since when something sent has gone unanswered
+  let uploading = 0; // when a voice note went out, until the table says it has it
   const queue = [];
   // which screen this is and which of its connections, so the table can ignore one already given up on
   const screenId = Math.random().toString(36).slice(2);
   let line = 0;
-  const put = (m) => { ws.send(JSON.stringify(m.t === 'join' ? { ...m, screen: screenId, line } : m)); asked ||= Date.now(); };
+  const put = (m) => {
+    if (m.t === 'voice') { ws.send(pack({ t: 'voice', to: m.to }, m.audio)); uploading = Date.now(); }
+    else ws.send(JSON.stringify(m.t === 'join' ? { ...m, screen: screenId, line } : m));
+    asked ||= Date.now();
+  };
   const open = () => {
     clearTimeout(retry);
     opened = Date.now();
     asked = 0;
+    uploading = 0;
     line++;
     ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`);
+    ws.binaryType = 'arraybuffer';
     ws.onopen = () => {
       wait = 500;
       heard = Date.now();
@@ -132,8 +148,9 @@ function socketNet(onMessage) {
     ws.onmessage = (e) => {
       heard = Date.now();
       asked = 0;
-      const m = JSON.parse(e.data);
-      if (m.t !== 'pong') onMessage(m);
+      const m = typeof e.data === 'string' ? JSON.parse(e.data) : unpack(e.data);
+      if (m?.t === 'sent' || (m?.t === 'error' && m.voice)) uploading = 0;
+      if (m && m.t !== 'pong') onMessage(m);
     };
     ws.onclose = (e) => {
       if (e.code === 4000) { elsewhere = true; toast('Your seat was opened on another screen.', 8000); return; }
@@ -145,6 +162,7 @@ function socketNet(onMessage) {
   // A phone that sleeps or changes network can leave a connection looking open while nothing gets
   // through, which freezes the screen. If something sent gets no answer, start a new connection.
   const restart = () => {
+    if (uploading) toast('Your voice note may not have gone. Check Chat.', 6000);
     ws.onopen = ws.onmessage = ws.onclose = null;
     ws.close();
     $('net').hidden = !hello;
@@ -156,7 +174,8 @@ function socketNet(onMessage) {
     const now = Date.now();
     if (ws.readyState === 0 && now - opened > 20000) restart();
     else if (ws.readyState !== 1) return;
-    else if (asked && now - asked > 7000) restart();
+    // a voice note can take a while to go up on a slow network, so wait longer for that
+    else if (asked && now - asked > (now - uploading < 30000 ? 30000 : 7000)) restart();
     else if ((hello || asked) && now - Math.max(heard, pinged) > 4000) ping();
   }, 1000);
   // back from another app, or back online: find out within 3 seconds whether the line still works
@@ -177,6 +196,7 @@ function socketNet(onMessage) {
 
 function onMessage(m) {
   if (m.t === 'joined') {
+    if (clipRoom !== m.room) { clipRoom = m.room; forgetVoice(); }
     const name = $('name').value.trim() || store.get('paplooed:name') || 'Player';
     store.set('paplooed:session', { room: m.room, token: m.token, name });
     net.rejoinWith({ t: 'join', room: m.room, token: m.token, name });
@@ -186,9 +206,14 @@ function onMessage(m) {
     update();
   } else if (m.t === 'error') {
     toast(m.msg);
+  } else if (m.t === 'clip') {
+    gotClip(m);
+  } else if (m.t === 'sent') {
+    toast('Voice note sent.', 2000);
   } else if (m.t === 'notable') {
     store.del('paplooed:session');
     net.rejoinWith(null);
+    forgetVoice();
     screen('home');
     toast(m.msg);
   }
@@ -267,11 +292,11 @@ function update() {
     store.set('paplooed:hint2', true);
     toast('Tip: press and hold a card to move its whole group.', 6000);
   }
-  if (g.over && shownResult !== S.gameNo) { shownResult = S.gameNo; showResults(); }
+  if (g.over && shownResult !== S.gameNo && !rec) { shownResult = S.gameNo; showResults(); }
   else if (!g.over && sheet === 'results') closeSheet();
   else if (sheet === 'results') showResults();
   else if (sheet === 'grid') showGrid();
-  else if (sheet === 'chat') fillLog();
+  else if (sheet === 'chat') { fillTo(); fillLog(); }
   else if (sheet === 'declare' && (g.turn !== S.you || !g.hasDrawn)) closeSheet();
 }
 
@@ -729,14 +754,17 @@ $('open').onclick = () => net.send({ t: 'draw', from: 'open' });
 
 /* ---------- sheets ---------- */
 function openSheet(kind, ...parts) {
+  if (kind !== 'chat') dropRec();
   sheet = kind;
+  document.body.classList.toggle('chatting', kind === 'chat'); // the chat lists the voice notes itself
   $('panel').replaceChildren(...parts);
   $('sheet').hidden = false;
 }
-function closeSheet() { sheet = ''; $('sheet').hidden = true; }
+function closeSheet() { dropRec(); sheet = ''; $('sheet').hidden = true; document.body.classList.remove('chatting'); }
 const foot = (...buttons) => { const f = el('div', 'foot'); f.append(...buttons); return f; };
 const button = (text, fn, cls = 'btn') => { const b = el('button', cls, text); b.type = 'button'; b.onclick = fn; return b; };
-$('sheet').addEventListener('click', (e) => { if (e.target === $('sheet')) closeSheet(); });
+// a stray tap beside the sheet must not throw away a recording
+$('sheet').addEventListener('click', (e) => { if (e.target === $('sheet') && !rec) closeSheet(); });
 
 $('declare').onclick = () => {
   if (picked.size !== 1 || !canThrow()) return;
@@ -862,34 +890,260 @@ function scoredParts(g, r) {
   return parts;
 }
 
+const clock = (secs) => `0:${String(secs).padStart(2, '0')}`;
+const whoLine = (c) => (c.to ? `${nameOf(c.id)} → ${c.to.map(nameOf).join(', ')}` : nameOf(c.id));
+const chosen = () => (sendTo.size ? { to: [...sendTo] } : {});
+
 function fillLog() {
   const log = $('log');
-  if (log) log.replaceChildren(...[...S.chat].reverse().map((c) => el('li', '', `${nameOf(c.id)}: ${c.text}`)));
+  if (!log) return;
+  // rebuilt only when it changes, so that a move in the game never swaps a button under a finger
+  const shown = JSON.stringify([S.chat.map((c) => [c.n, !!c.gone]), playing]);
+  if (log.dataset.shown === shown) return;
+  log.dataset.shown = shown;
+  log.replaceChildren(...[...S.chat].reverse().map((c) => {
+    if (!c.voice) return el('li', '', `${whoLine(c)}: ${c.text}`);
+    const li = el('li', '', `${whoLine(c)}: 🎤 ${clock(c.voice)} `);
+    if (c.gone && !clips.has(c.n)) li.append(el('em', '', '(no longer kept)'));
+    else li.append(button(playing === c.n ? '■ Stop' : '▶ Play', () => playClip(c.n), 'btn small'));
+    return li;
+  }));
 }
+
+// who the next message goes to
+function fillTo() {
+  const box = $('to');
+  if (!box) return;
+  const had = sendTo.size;
+  for (const id of sendTo) if (!S.players.some((p) => p.id === id)) sendTo.delete(id);
+  if (had && !sendTo.size) toast('They left the table. Messages now go to everyone.');
+  const shown = JSON.stringify([S.players.map((p) => [p.id, p.name, p.online]), [...sendTo]]);
+  if (box.dataset.shown === shown) return;
+  box.dataset.shown = shown;
+  const chip = (text, on, fn) => {
+    const b = button(text, fn, 'chip');
+    b.setAttribute('aria-pressed', on);
+    return b;
+  };
+  box.replaceChildren(el('span', '', 'To'),
+    chip('Everyone', !sendTo.size, () => { sendTo.clear(); fillTo(); }),
+    ...S.players.filter((p) => p.id !== S.you).map((p) => chip(p.online ? p.name : `${p.name} (away)`, sendTo.has(p.id), () => {
+      if (sendTo.has(p.id)) sendTo.delete(p.id); else sendTo.add(p.id);
+      fillTo();
+    })));
+}
+
 function showChat() {
+  const to = el('div', 'to');
+  to.id = 'to';
   const row = el('div', 'emoji');
-  row.append(...EMOJI.map((e) => button(e, () => { net.send({ t: 'say', emoji: e }); closeSheet(); }, '')));
+  row.append(...EMOJI.map((e) => button(e, () => { net.send({ t: 'say', emoji: e, ...chosen() }); closeSheet(); }, '')));
   const input = el('input');
   input.maxLength = 80;
   input.placeholder = 'Short message';
   input.setAttribute('aria-label', 'Short message');
-  const send = () => { if (input.value.trim()) { net.send({ t: 'say', text: input.value }); closeSheet(); } };
+  const send = () => { if (input.value.trim()) { net.send({ t: 'say', text: input.value, ...chosen() }); closeSheet(); } };
   input.onkeydown = (e) => { if (e.key === 'Enter') send(); };
   const line = el('div', 'row');
   line.style.marginTop = '10px';
   line.append(input, button('Send', send, 'btn gold'));
+  const mic = el('div');
+  mic.id = 'mic';
   const log = el('ul');
   log.id = 'log';
-  openSheet('chat', el('h2', '', 'Say something'), row, line, log, foot(button('Close', closeSheet)));
+  dropRec(); // a sheet that is opened again starts afresh
+  openSheet('chat', el('h2', '', 'Say something'), to, row, line, mic, log, foot(button('Close', closeSheet)));
+  fillTo();
+  drawMic();
   fillLog();
 }
 $('chatbtn').onclick = showChat;
 
+/* ---------- voice notes: recording ---------- */
+// The sound is taken straight from the mic as samples, not through the phone's own recorder,
+// because phones record in formats that other phones cannot always play.
+async function startRec() {
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!navigator.mediaDevices?.getUserMedia || !Ctx) { toast('This browser cannot record voice notes.'); return; }
+  stopPlaying();
+  const mine = { ac: new Ctx(), chunks: [], length: 0 }; // made during the tap, as phones require
+  mine.rate = mine.ac.sampleRate;
+  mine.ac.resume().catch(() => {});
+  rec = mine;
+  drawMic();
+  try {
+    mine.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    if (rec !== mine) { stopMic(mine); return; } // cancelled while the phone was asking
+    const source = mine.ac.createMediaStreamSource(mine.stream);
+    const soften = mine.ac.createBiquadFilter(); // takes off what 12 kHz cannot carry
+    soften.type = 'lowpass';
+    soften.frequency.value = VOICE_RATE * 0.42;
+    const tap = mine.ac.createScriptProcessor(4096, 1, 1);
+    const silent = mine.ac.createGain();
+    silent.gain.value = 0;
+    tap.onaudioprocess = (e) => {
+      if (mine.done) return;
+      const data = e.inputBuffer.getChannelData(0);
+      mine.chunks.push(new Float32Array(data));
+      mine.length += data.length;
+      if (mine.length >= VOICE_SECONDS * mine.rate) stopMic(mine); // full: wait for Send
+      showRecTime();
+    };
+    source.connect(soften).connect(tap).connect(silent).connect(mine.ac.destination);
+    mine.nodes = [source, soften, tap, silent];
+    mine.live = true;
+    drawMic();
+  } catch (err) {
+    stopMic(mine);
+    if (rec !== mine) return;
+    rec = null;
+    drawMic();
+    toast(PREVIEW ? 'The mic does not work in this preview. Try it in the live game.'
+      : err?.name === 'NotAllowedError' ? 'Allow the microphone to send a voice note.' : 'The microphone is not available here.', 5000);
+  }
+}
+
+// lets go of the microphone; what was recorded stays
+function stopMic(r) {
+  if (r.done) return;
+  r.done = true;
+  if (r.nodes) r.nodes[2].onaudioprocess = null;
+  r.stream?.getTracks().forEach((t) => t.stop());
+  r.ac.close().catch(() => {});
+  if (rec === r) showRecTime();
+}
+
+function dropRec() {
+  if (!rec) return;
+  const r = rec;
+  rec = null;
+  stopMic(r);
+  drawMic();
+}
+
+function sendRec() {
+  const r = rec;
+  if (!r) return;
+  rec = null;
+  stopMic(r);
+  const samples = new Float32Array(r.length);
+  let at = 0, loudest = 0;
+  for (const c of r.chunks) { samples.set(c, at); at += c.length; }
+  for (const x of samples) if (Math.abs(x) > loudest) loudest = Math.abs(x);
+  if (r.length < r.rate / 2) { drawMic(); toast('Too short. Speak, then tap Send.'); return; }
+  if (loudest < 0.004) { drawMic(); toast('The microphone picked up no sound. Try again.', 5000); return; }
+  net.send({ t: 'voice', audio: encodeVoice(samples, r.rate), ...chosen() });
+  closeSheet();
+  toast('Sending your voice note…', 8000);
+}
+
+// built once for each step, so that a button is never replaced under a finger
+function drawMic() {
+  const box = $('mic');
+  if (!box) return;
+  if (!rec) { box.replaceChildren(button('🎤 Record a voice note', startRec)); return; }
+  const time = el('span');
+  time.id = 'rectime';
+  const send = button('Send', sendRec, 'btn gold');
+  send.disabled = !rec.live;
+  box.replaceChildren(time, button('Cancel', dropRec), send);
+  showRecTime();
+}
+
+function showRecTime() {
+  const time = $('rectime');
+  if (!time || !rec) return;
+  const secs = Math.min(VOICE_SECONDS, Math.floor(rec.length / rec.rate));
+  time.textContent = !rec.live ? 'Waiting for the mic…'
+    : rec.done ? `${clock(secs)} recorded` : `● ${clock(secs)} / ${clock(VOICE_SECONDS)}`;
+  time.className = rec.live && !rec.done ? 'live' : '';
+}
+// switching to another app closes the mic
+document.addEventListener('visibilitychange', () => { if (document.hidden && rec?.live) stopMic(rec); });
+
+/* ---------- voice notes: playing ---------- */
+const player = new Audio();
+player.onended = () => {
+  unheard = unheard.filter((c) => c.n !== playing);
+  playing = 0;
+  drawPill();
+  fillLog();
+};
+
+function stopPlaying() {
+  if (!playing) return;
+  player.pause();
+  player.onended();
+}
+
+function playClip(n) {
+  if (playing === n) { stopPlaying(); return; }
+  const url = clips.get(n);
+  if (!url) { wanted = n; net.send({ t: 'clip', n }); return; } // not here yet, after a reload
+  stopPlaying();
+  playing = n;
+  const press = ++plays;
+  player.src = url;
+  player.play().catch(() => { // a phone may want the tap to be fresh
+    if (press !== plays || !playing) return;
+    playing = 0;
+    drawPill();
+    fillLog();
+    toast('Tap play once more.');
+  });
+  drawPill();
+  fillLog();
+}
+
+function gotClip({ n, audio: note }) {
+  if (clips.has(n)) return;
+  clips.set(n, URL.createObjectURL(new Blob([toWav(note)], { type: 'audio/wav' })));
+  for (const [old, url] of clips) {
+    if (clips.size <= 8) break;
+    URL.revokeObjectURL(url);
+    clips.delete(old);
+  }
+  if (wanted === n) { wanted = 0; playClip(n); }
+}
+
+function forgetVoice() {
+  stopPlaying();
+  dropRec();
+  for (const url of clips.values()) URL.revokeObjectURL(url);
+  clips.clear();
+  sendTo.clear();
+  unheard = [];
+  seenChat = null;
+  drawPill();
+}
+
+// a button that stays on screen until the note has been heard or put aside
+function drawPill() {
+  const c = unheard[0];
+  $('voicepill').hidden = !c;
+  document.body.classList.toggle('hasvoice', !!c);
+  if (!c) return;
+  const more = unheard.length > 1 ? ` (+${unheard.length - 1})` : '';
+  $('playvoice').textContent = playing === c.n ? `■ Playing ${nameOf(c.id)}…`
+    : `▶ ${c.to ? 'Private voice' : 'Voice'} from ${nameOf(c.id)} · ${clock(c.voice)}${more}`;
+}
+$('playvoice').onclick = () => { if (unheard[0]) playClip(unheard[0].n); };
+$('skipvoice').onclick = () => {
+  if (playing === unheard[0]?.n) stopPlaying();
+  else unheard.shift();
+  drawPill();
+};
+
 // shows new messages from the others; true if there were any
 function chatNews() {
   const fresh = seenChat === null ? [] : S.chat.filter((c) => c.n > seenChat && c.id !== S.you);
-  for (const c of fresh) toast(`${nameOf(c.id)}: ${c.text}`);
+  for (const c of fresh) {
+    if (c.voice) unheard.push(c);
+    else toast(`${whoLine(c)}: ${c.text}`);
+  }
   seenChat = S.chat.length ? S.chat[S.chat.length - 1].n : 0;
+  unheard = unheard.filter((c) => clips.has(c.n) || !S.chat.find((x) => x.n === c.n)?.gone).slice(-5);
+  drawPill();
   return fresh.length > 0;
 }
 

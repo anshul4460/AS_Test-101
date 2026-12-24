@@ -32,7 +32,7 @@ export function previewNet(onMessage) {
     code: 'PRACTICE',
     preview: true,
     newId: () => `p${++n}`,
-    send: (to, msg) => { if (to === me) { const copy = JSON.parse(JSON.stringify(msg)); queueMicrotask(() => onMessage(copy)); } },
+    send: (to, msg) => { if (to === me) { const copy = msg.t === 'clip' ? msg : JSON.parse(JSON.stringify(msg)); queueMicrotask(() => onMessage(copy)); } },
   });
   me = room.join({ name: 'Player' }).player.id;
   room.join({ name: 'Asha', bot: true });

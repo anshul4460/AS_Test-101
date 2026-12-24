@@ -120,6 +120,21 @@ td.owe{background:rgba(244,165,28,.16);font-weight:700}
 .emoji button{font-size:26px;width:48px;height:48px;border-radius:12px;border:1px solid var(--line);background:var(--deep)}
 #log{list-style:none;margin:10px 0 0;padding:0;max-height:30dvh;overflow:auto}
 #toast{position:fixed;left:50%;top:max(96px,17%);transform:translateX(-50%);z-index:400;pointer-events:none;width:max-content;background:var(--cream);color:var(--ink);border-radius:12px;padding:8px 14px;max-width:min(440px,92vw);font-weight:600;box-shadow:0 6px 20px rgba(0,0,0,.45);text-align:center}
+/* voice notes and who a message is for */
+.to{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0 10px}
+.to>span{color:var(--muted);font-weight:600}
+.chip{min-height:34px;padding:2px 12px;border-radius:999px;border:1.5px solid var(--line);background:var(--deep)}
+.chip[aria-pressed=true]{background:var(--gold);border-color:var(--gold);color:var(--ink);font-weight:700}
+#mic{display:flex;gap:8px;align-items:center;margin-top:10px}
+#mic>.btn:only-child{flex:1}
+#rectime{flex:1;min-width:0;font-weight:600;line-height:1.2}
+#rectime.live{color:#ff9a9a}
+#log li .btn{margin-left:4px;vertical-align:middle}
+#log li{margin-bottom:3px}
+#voicepill{position:fixed;left:50%;top:max(96px,17%);transform:translateX(-50%);z-index:350;display:flex;gap:6px;width:max-content;max-width:94vw;padding:5px;border-radius:999px;background:var(--deep);box-shadow:0 6px 20px rgba(0,0,0,.45)}
+#playvoice{white-space:normal;line-height:1.2}
+body.hasvoice #toast{top:calc(max(96px,17%) + 62px)}
+body.chatting #voicepill{display:none}
 #net{position:fixed;left:0;right:0;bottom:0;z-index:500;background:var(--red);text-align:center;padding:4px;font-weight:600}
 #previewbar{display:flex;gap:6px;align-items:center;justify-content:center;flex-wrap:wrap;padding:3px 8px;background:var(--gold);color:var(--ink);font-size:13px;font-weight:600}
 #previewbar .btn{min-height:30px;padding:0 10px;font-size:13px;background:var(--cream);border-color:var(--ink);color:var(--ink)}
