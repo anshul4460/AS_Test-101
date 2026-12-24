@@ -39,7 +39,8 @@ const isRed = (id) => suitOf(id) === 1 || suitOf(id) === 2;
 const nameOf = (id) => (S && id === S.you ? 'You' : S?.names[id] || 'Player');
 // rules.js calls these tiplu (the cut's own number), paplu (one up) and jhiplu (one down).
 // Players see Paplu, Paplu Up and Paplu Down.
-const KIND = { tiplu: ['Pap'], paplu: ['Pap', '▲'], jhiplu: ['Pap', '▼'] };
+const ARROW = { paplu: '▲', jhiplu: '▼' }; // Paplu Up and Paplu Down
+const MANY = { 1: 'Aces', 11: 'Jacks', 12: 'Queens', 13: 'Kings' };
 
 function mini(id, cut) {
   const c = el('span', `mini${isRed(id) ? ' red' : ''}${cut !== undefined && isWild(id, cut) ? ' joker' : ''}`);
@@ -108,27 +109,68 @@ function turnNews() {
 
 /* ---------- connection ---------- */
 function socketNet(onMessage) {
-  let ws, hello = null, wait = 500;
+  let ws, hello = null, wait = 500, retry = 0, elsewhere = false;
+  let opened = 0, heard = 0, pinged = 0, asked = 0; // asked: since when something sent has gone unanswered
   const queue = [];
+  // which screen this is and which of its connections, so the table can ignore one already given up on
+  const screenId = Math.random().toString(36).slice(2);
+  let line = 0;
+  const put = (m) => { ws.send(JSON.stringify(m.t === 'join' ? { ...m, screen: screenId, line } : m)); asked ||= Date.now(); };
   const open = () => {
+    clearTimeout(retry);
+    opened = Date.now();
+    asked = 0;
+    line++;
     ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`);
     ws.onopen = () => {
       wait = 500;
+      heard = Date.now();
       $('net').hidden = true;
-      if (hello) ws.send(JSON.stringify(hello));
-      for (const m of queue.splice(0)) ws.send(JSON.stringify(m));
+      if (hello) put(hello);
+      for (const m of queue.splice(0)) put(m);
     };
-    ws.onmessage = (e) => onMessage(JSON.parse(e.data));
+    ws.onmessage = (e) => {
+      heard = Date.now();
+      asked = 0;
+      const m = JSON.parse(e.data);
+      if (m.t !== 'pong') onMessage(m);
+    };
     ws.onclose = (e) => {
-      if (e.code === 4000) { toast('Your seat was opened on another screen.', 8000); return; }
+      if (e.code === 4000) { elsewhere = true; toast('Your seat was opened on another screen.', 8000); return; }
       $('net').hidden = !hello;
-      setTimeout(open, wait);
+      retry = setTimeout(open, wait);
       wait = Math.min(wait * 2, 5000);
     };
   };
+  // A phone that sleeps or changes network can leave a connection looking open while nothing gets
+  // through, which freezes the screen. If something sent gets no answer, start a new connection.
+  const restart = () => {
+    ws.onopen = ws.onmessage = ws.onclose = null;
+    ws.close();
+    $('net').hidden = !hello;
+    open();
+  };
+  const ping = () => { pinged = Date.now(); put({ t: 'ping' }); };
+  setInterval(() => {
+    if (document.hidden || elsewhere) return;
+    const now = Date.now();
+    if (ws.readyState === 0 && now - opened > 20000) restart();
+    else if (ws.readyState !== 1) return;
+    else if (asked && now - asked > 7000) restart();
+    else if ((hello || asked) && now - Math.max(heard, pinged) > 4000) ping();
+  }, 1000);
+  // back from another app, or back online: find out within 3 seconds whether the line still works
+  const probe = () => {
+    if (document.hidden || elsewhere || !hello || ws.readyState !== 1) return;
+    ping();
+    asked = Date.now() - 4000;
+  };
+  addEventListener('online', probe);
+  addEventListener('pageshow', probe);
+  document.addEventListener('visibilitychange', probe);
   open();
   return {
-    send(m) { if (ws.readyState === 1) ws.send(JSON.stringify(m)); else queue.push(m); },
+    send(m) { if (ws.readyState === 1) put(m); else queue.push(m); },
     rejoinWith(m) { hello = m; },
   };
 }
@@ -264,7 +306,8 @@ function drawValues() {
     return v;
   };
   const jokers = el('span', 'val joke');
-  jokers.append(el('b', '', `★ ${RANKS[r]}`), el('span', '', `All ${RANKS[r]}s are jokers`));
+  jokers.append(el('b', '', `★ ${RANKS[r]}`), el('span', '', `${MANY[r] || `${RANKS[r]}s`}, Up & Down`));
+  jokers.title = 'Jokers';
   // low to high, so that Paplu (the cut card's number, in its suit) sits between the other two
   $('values').replaceChildren(item('Paplu Down', make(((r + 11) % 13) + 1)), item('Paplu', make(r)), item('Paplu Up', make((r % 13) + 1)), jokers);
 }
@@ -326,13 +369,15 @@ function drawTable() {
 
 function cardFace(id, cut, node) {
   const kind = valueKind(id, cut);
-  node.className = `card${isRed(id) ? ' red' : ''}${kind ? ' value' : ''}${isWild(id, cut) ? ' wild' : ''}`;
+  const wild = isWild(id, cut); // every value card is a joker too
+  node.className = `card${isRed(id) ? ' red' : ''}${kind ? ' value' : ''}${wild ? ' wild' : ''}`;
   node.append(el('span', 'r', RANKS[rankOf(id)]), el('span', 's', suitMark(suitOf(id))));
-  const wild = isWild(id, cut);
-  if (wild || kind) {
+  if (wild) {
     const tag = el('span', 'k');
-    if (wild) tag.append(el('i', '', '★'));
-    if (kind) tag.append(...KIND[kind].map((t) => el('span', '', t)));
+    const star = el('i', '', '★');
+    if (ARROW[kind]) star.prepend(el('small', '', ARROW[kind])); // first, so it shows even in a tight fan
+    tag.append(star);
+    if (kind) tag.append(el('span', '', 'Pap'));
     node.append(tag);
   }
   return node;

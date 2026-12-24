@@ -54,6 +54,7 @@ wss.on('connection', (ws) => {
     let m;
     try { m = JSON.parse(data.toString()); } catch { return; }
     if (!m || typeof m !== 'object') return;
+    if (m.t === 'ping') { say({ t: 'pong' }); return; } // how a screen checks its connection still works
     try {
       if (m.t === 'create' || m.t === 'join') {
         if (room) return;
@@ -76,6 +77,14 @@ wss.on('connection', (ws) => {
         rooms.set(room.code, room);
         const key = `${room.code}:${me}`;
         const old = sockets.get(key);
+        // a join held up on a connection that this screen has since replaced must not take the seat back
+        if (old && old !== ws && old.screen && old.screen === m.screen && old.line > m.line) {
+          room = null;
+          me = null;
+          ws.close();
+          return;
+        }
+        Object.assign(ws, { screen: typeof m.screen === 'string' ? m.screen : null, line: Number(m.line) });
         sockets.set(key, ws);
         if (old && old !== ws) old.close(4000, 'opened elsewhere');
         say({ t: 'joined', room: room.code, id: me, token: out.player.token });

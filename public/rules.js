@@ -14,10 +14,7 @@ export const suitOf = (id) => Math.floor(id / 13) % 4;
 export const typeOf = (id) => id % 52; // rank and suit, ignoring which deck
 export const cardName = (id) => RANKS[rankOf(id)] + SUITS[suitOf(id)];
 
-// Every card with the cut card's rank is a joker.
-export const isWild = (id, cut) => rankOf(id) === rankOf(cut);
 const faceValue = (rank) => (rank === 1 || rank >= 10 ? 10 : rank);
-export const points = (id, cut) => (isWild(id, cut) ? 0 : faceValue(rankOf(id)));
 
 // Value cards share the cut card's suit. Ranks wrap: after King comes Ace.
 export function valueKind(id, cut) {
@@ -28,6 +25,10 @@ export function valueKind(id, cut) {
   if (r === ((c + 11) % 13) + 1) return 'jhiplu';
   return null;
 }
+
+// Jokers: every card with the cut card's rank, and the value cards one above and one below it.
+export const isWild = (id, cut) => rankOf(id) === rankOf(cut) || valueKind(id, cut) !== null;
+export const points = (id, cut) => (isWild(id, cut) ? 0 : faceValue(rankOf(id)));
 
 /* ---------- groups ---------- */
 
@@ -79,8 +80,12 @@ export function identicalPairs(hand) {
 // on pure sequences. Returns such groups, or null if there is no way.
 export function winningGroups(hand, cut) {
   if (hand.length !== HAND) return null;
-  const wildRank = rankOf(cut);
-  const wild = [0, 1, 2, 3].map((s) => s * 13 + wildRank - 1); // the four joker types
+  const joker = Array.from({ length: 52 }, (_, t) => isWild(t, cut));
+  const wild = [...Array(52).keys()].filter((t) => joker[t]); // the six joker types
+  // Paplu Down, Paplu and Paplu Up are all jokers, and in a row they are a pure sequence (not K-A-2).
+  const s0 = suitOf(cut) * 13, r0 = rankOf(cut);
+  const row = [((r0 + 11) % 13) + 1, r0, (r0 % 13) + 1].map((r) => s0 + r - 1);
+  const trio = classify(row, cut) === 'pure' ? row : null;
   const have = new Array(52).fill(0);
   for (const id of hand) have[typeOf(id)]++;
   const spare = () => wild.reduce((n, t) => n + have[t], 0);   // jokers not used in their own place
@@ -90,21 +95,26 @@ export function winningGroups(hand, cut) {
   const has = (kind) => made.some((g) => g.kind === kind);
 
   // Only jokers are left over. Can they all find a home with three pure sequences standing?
+  // Some may make pure sequences by themselves: three identical ones, or the three value cards in a row.
   function finish(pure, jokers) {
-    const triples = wild.filter((t) => have[t] === 3).length; // three identical jokers are also pure
-    for (let n = 0; n <= triples; n++) {
-      const left = spare() - 3 * n - jokers;
-      const total = pure + n;
-      if (left < 0 || total < 3) continue;
-      // a pure sequence beyond the third can take a joker and become an ordinary run
-      if (left >= 3 || left <= roomInSets() || has('run') || (total > 3 && (n > 0 || has('pure')))) return { triples: n };
+    const identical = wild.filter((t) => have[t] === 3);
+    const rows = trio ? Math.min(...trio.map((t) => have[t])) : 0;
+    for (let m = 0; m <= rows; m++) {
+      const triples = identical.filter((t) => !(m && trio.includes(t)));
+      for (let n = 0; n <= triples.length; n++) {
+        const left = spare() - 3 * (n + m) - jokers;
+        const total = pure + n + m;
+        if (left < 0 || total < 3) continue;
+        // a pure sequence beyond the third can take a joker and become an ordinary run
+        if (left >= 3 || left <= roomInSets() || has('run') || (total > 3 && (n + m > 0 || has('pure')))) return { triples: triples.slice(0, n), rows: m };
+      }
     }
     return null;
   }
 
   function search(pure, jokers) {
     let t = 0; // the lowest card still to place, leaving jokers to the end
-    while (t < 52 && (!have[t] || (t % 13) + 1 === wildRank)) t++;
+    while (t < 52 && (!have[t] || joker[t])) t++;
     if (t === 52) return finish(pure, jokers);
     const key = `${have.join('')}|${Math.min(pure, 4)}|${jokers}|${Math.min(roomInSets(), 2)}|${has('run')}|${has('pure')}`;
     if (dead.has(key)) return null;
@@ -130,7 +140,7 @@ export function winningGroups(hand, cut) {
           const slots = [];
           for (let q = lo; q < lo + len; q++) if (q !== pos) slots.push(s * 13 + (q === 14 ? 1 : q) - 1);
           if (attempt([t, ...slots], 0, 'pure')) return found;
-          const own = slots.filter((x) => (x % 13) + 1 !== wildRank && have[x]);
+          const own = slots.filter((x) => !joker[x] && have[x]);
           for (let mask = 0; mask < 1 << own.length; mask++) {
             const types = [t, ...own.filter((_, i) => (mask >> i) & 1)];
             if (types.length < len && attempt(types, len - types.length, 'run')) return found;
@@ -152,9 +162,11 @@ export function winningGroups(hand, cut) {
   const pool = [...hand];
   const grab = (test) => pool.splice(pool.findIndex(test), 1)[0];
   const groups = made.map((g) => g.types.map((t) => grab((id) => typeOf(id) === t)));
-  for (const t of wild.filter((x) => have[x] === 3).slice(0, found.triples)) groups.push([0, 1, 2].map(() => grab((id) => typeOf(id) === t)));
+  for (const t of found.triples) groups.push([0, 1, 2].map(() => grab((id) => typeOf(id) === t)));
+  for (let k = 0; k < found.rows; k++) groups.push(trio.map((t) => grab((id) => typeOf(id) === t)));
   made.forEach((g, i) => { for (let k = 0; k < g.jokers; k++) groups[i].push(grab((id) => isWild(id, cut))); });
-  // jokers nothing asked for: their own group, or added where they fit
+  // jokers nothing asked for: their own group (two if there are more than 13), or added where they fit
+  if (pool.length > 13) groups.push(pool.splice(0, 10));
   if (pool.length >= 3) groups.push(pool.splice(0));
   for (const id of pool) {
     groups.find((g) => classify([...g, id], cut) !== 'none' && pureCount(groups.map((x) => (x === g ? [...g, id] : x)), cut) >= 3)?.push(id);
@@ -210,8 +222,11 @@ export function pullPure(cards, cut) {
       const group = ranks.map((r) => left.splice(left.findIndex((c) => suitOf(c) === s && rankOf(c) === r), 1)[0]);
       // a joker on the end of a sequence that counts the same without it is more use elsewhere
       const spare = (id) => isWild(id, cut) && Math.floor((group.length - 1) / 3) === Math.floor(group.length / 3) && group.length > 3;
-      if (spare(group[group.length - 1])) left.push(group.pop());
-      else if (spare(group[0])) left.push(group.shift());
+      for (;;) {
+        if (spare(group[group.length - 1])) left.push(group.pop());
+        else if (spare(group[0])) left.push(group.shift());
+        else break;
+      }
       found.push(group);
     }
   }
@@ -239,8 +254,7 @@ export function checkWin(hand, groups, cut) {
 export function bestArrangement(hand, cut) {
   const have = new Array(52).fill(0);
   for (const id of hand) have[typeOf(id)]++;
-  const wildRank = rankOf(cut);
-  const wildType = (t) => (t % 13) + 1 === wildRank;
+  const wildType = (t) => isWild(t, cut);
   const value = (t) => (wildType(t) ? 0 : faceValue((t % 13) + 1));
 
   const pure = []; // candidate pure groups, as lists of card types

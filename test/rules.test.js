@@ -6,7 +6,7 @@ import {
 import { card, cards, hand, randomWin } from './helpers.js';
 
 
-const CUT = card('7H', 2); // every 7 is a joker; 8♥ paplu, 7♥ tiplu, 6♥ jhiplu
+const CUT = card('7H', 2); // jokers: every 7, plus 8♥ (Paplu Up) and 6♥ (Paplu Down); 7♥ is the Paplu
 
 test('group kinds follow the agreed rules', () => {
   const kind = (s) => classify(cards(s), CUT);
@@ -147,6 +147,44 @@ test('the solver stays quick on 21 cards', () => {
     bestArrangement(h, Math.floor(rnd() * 52));
   }
   assert.ok((Date.now() - t0) / 60 < 400, `average ${(Date.now() - t0) / 60} ms`);
+});
+
+test('Paplu Up and Paplu Down are jokers too, in the cut suit only', () => {
+  const kind = (s) => classify(cards(s), CUT);
+  for (const s of ['7S', '7H', '7C', '6H', '8H']) assert.ok(isWild(card(s), CUT), s);
+  for (const s of ['6S', '8S', '6D', '8C', '5H', '9H']) assert.ok(!isWild(card(s), CUT), s);
+  assert.equal(points(card('6H'), CUT), 0);
+  assert.equal(points(card('8H'), CUT), 0);
+  assert.equal(kind('2C 3C 8H'), 'run');            // Paplu Up fills a gap
+  assert.equal(kind('KS KD 6H'), 'set');            // Paplu Down in a set
+  assert.equal(kind('5H 6H 7H'), 'pure');           // in their own places the sequence stays pure
+  assert.equal(kind('6H 7H 8H'), 'pure');           // so do the three value cards together
+  assert.equal(kind('2C 3C 8S'), 'none');           // another suit's 8 is an ordinary card
+});
+
+test('a declaration may lean on Paplu Up and Paplu Down as jokers', () => {
+  const held = cards('AS 2S 3S 10H JH QH 4D 5D 6D KS KD 8H 9C 9D 6H 2C 3C 8H QS QD 6H');
+  const found = winningGroups(held, CUT);
+  assert.ok(found);
+  assert.deepEqual([...found.flat()].sort((a, b) => a - b), [...held].sort((a, b) => a - b));
+  assert.ok(found.every((g) => classify(g, CUT) !== 'none') && pureCount(found, CUT) >= 3);
+});
+
+test('the three value cards in a row count as one of the pure sequences', () => {
+  const held = cards('AS 2S 3S 10H JH QH 6H 7H 8H KS KD KC 9C 9D 9S 2C 2D 2H 4S 4D 4C');
+  const found = winningGroups(held, CUT);
+  assert.ok(found);
+  assert.equal(pureCount(found, CUT), 3);
+  // with an Ace cut they would be K-A-2, which is no sequence
+  assert.equal(classify(cards('KH AH 2H'), card('AH', 2)), 'run');
+});
+
+test('a big heap of jokers is split into groups that are still valid', () => {
+  const held = cards('AS 2S 3S 10H JH QH 7S 7S 7S 7D 7D 7D 7C 7C 7C 6H 6H 6H 8H 8H 8H');
+  const found = winningGroups(held, CUT);
+  assert.ok(found);
+  assert.equal(found.flat().length, HAND);
+  assert.ok(found.every((g) => g.length <= 13 && classify(g, CUT) !== 'none') && pureCount(found, CUT) >= 3);
 });
 
 test('value cards score per holding, and a marriage replaces the three separate cards', () => {

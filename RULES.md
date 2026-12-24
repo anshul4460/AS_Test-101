@@ -7,8 +7,8 @@ Items marked **(my call)** are ones you did not specify. Say if you want any cha
 - 2 to 6 players. Three decks of 52, so 156 cards. No printed jokers.
 - Each player gets 21 cards.
 - One **cut card** is turned face up after the deal. Everyone sees it and it stays out of play.
-- Every card with the cut card's number is a **joker**, in all suits.
 - **Value cards** are in the cut card's suit: **Paplu** (same number), **Paplu Up** (one higher), **Paplu Down** (one lower). Numbers wrap round: after King comes Ace.
+- **Jokers:** every card with the cut card's number (all suits), and also **Paplu Up** and **Paplu Down**.
 - One more card is turned up to start the open pile. The first dealer is random, then the deal moves round **(my call)**.
 
 ## A turn
@@ -44,7 +44,7 @@ The app judges the cards, not how they are laid out on your screen: if any group
 **Card points** (paid to the winner, at most 130)
 
 - A, K, Q, J and 10 are 10 points. 2 to 9 count their number. Jokers are 0.
-- A Paplu Up or Paplu Down left outside your groups still counts as a normal card, on top of earning its value points.
+- Paplu Up and Paplu Down are jokers, so left outside your groups they cost nothing, and still earn their value points.
 - The app arranges each losing hand in the cheapest way.
 - With fewer than 3 pure sequences, **only the pure ones are free** **(my call)**.
 - With 3 or more, only cards left outside every group count.

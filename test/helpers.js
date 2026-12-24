@@ -1,3 +1,5 @@
+import { isWild } from '../public/rules.js';
+
 // card('7H') or card('7H', 1) for the second deck's copy
 const R = { A: 1, J: 11, Q: 12, K: 13 };
 export function card(s, deck = 0) {
@@ -21,6 +23,7 @@ export function randomWin(rnd) {
   for (;;) {
     const cut = int(52);
     const wildRank = (cut % 13) + 1;
+    const jokerTypes = [...Array(52).keys()].filter((t) => isWild(t, cut));
     const used = new Array(52).fill(0);
     used[cut] = 1; // the cut card itself is out of play
     const groups = [];
@@ -31,7 +34,7 @@ export function randomWin(rnd) {
       const pure = groups.length < 3;
       const kind = pure ? int(5) === 0 ? 'triple' : 'pure' : ['pure', 'triple', 'run', 'run', 'set', 'set', 'jokers'][int(7)];
       const s = int(4);
-      const jokers = () => { const open = [0, 1, 2, 3].map((x) => x * 13 + wildRank - 1).filter((t) => used[t] < 3); return open.length ? open[int(open.length)] : null; };
+      const jokers = () => { const open = jokerTypes.filter((t) => used[t] < 3); return open.length ? open[int(open.length)] : null; };
       let group;
       if (kind === 'triple') { const t = int(52); group = take([t, t, t]); }
       else if (kind === 'jokers') group = [jokers(), jokers(), jokers()].map((t) => (t === null ? null : take([t])[0]));
