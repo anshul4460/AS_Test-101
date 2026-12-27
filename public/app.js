@@ -67,6 +67,13 @@ function toast(text, ms = 3500) {
 
 function screen(name) {
   for (const id of ['home', 'lobby', 'table']) $(id).hidden = id !== name;
+  placeNotes();
+}
+// Pop-ups sit over the players' names, so the open card and whose turn it is stay in view.
+function placeNotes() {
+  const root = document.documentElement.style;
+  if ($('table').hidden) root.removeProperty('--note-top');
+  else root.setProperty('--note-top', `${Math.round($('opps').getBoundingClientRect().top)}px`);
 }
 
 /* ---------- sounds ---------- */
@@ -195,6 +202,7 @@ function socketNet(onMessage) {
 }
 
 function onMessage(m) {
+  idle(); // the table has answered
   if (m.t === 'joined') {
     if (clipRoom !== m.room) { clipRoom = m.room; forgetVoice(); }
     const name = $('name').value.trim() || store.get('paplooed:name') || 'Player';
@@ -290,7 +298,7 @@ function update() {
   if (!hinted && arrange.some((x) => x.length > 1)) {
     hinted = true;
     store.set('paplooed:hint2', true);
-    toast('Tip: press and hold a card to move its whole group.', 6000);
+    toast('Tip: hold a card to move its group.', 6000);
   }
   if (g.over && shownResult !== S.gameNo && !rec) { shownResult = S.gameNo; showResults(); }
   else if (!g.over && sheet === 'results') closeSheet();
@@ -305,11 +313,10 @@ const canStart = () => S.hostId === S.you || !S.players.find((p) => p.id === S.h
 function drawLobby() {
   $('code').textContent = S.room;
   $('people').replaceChildren(...S.players.map((p) => {
-    const li = el('li', p.online ? '' : 'off', `${p.name}${p.id === S.you ? ' (you)' : ''}${p.id === S.hostId ? ' · host' : ''}${p.online ? '' : ' · offline'}`);
-    if (!p.online && S.hostId === S.you) {
-      const x = button('Remove', () => net.send({ t: 'remove', id: p.id }), 'btn small');
-      li.append(' ', x);
-    }
+    const li = el('li', p.online ? '' : 'off');
+    const tags = [p.id === S.you && 'you', p.id === S.hostId && 'host', !p.online && 'offline'].filter(Boolean);
+    li.append(el('b', '', p.name), el('small', '', tags.join(', ')));
+    if (!p.online && S.hostId === S.you) li.append(button('Remove', () => net.send({ t: 'remove', id: p.id }), 'btn small'));
     return li;
   }));
   const ready = S.players.filter((p) => p.online).length;
@@ -357,6 +364,7 @@ function drawTable() {
   // Play goes anticlockwise, so whoever plays after me sits on the right.
   const at = g.seats.indexOf(S.you);
   const others = at < 0 ? g.seats : [...g.seats.slice(at + 1), ...g.seats.slice(0, at)];
+  $('opps').classList.toggle('crowded', others.length >= 4);
   $('opps').replaceChildren(...[...others].reverse().map((id) => {
     const p = S.players.find((x) => x.id === id);
     const box = el('div', `opp${g.turn === id && !g.over ? ' turn' : ''}${p?.online ? '' : ' off'}${g.out[id] ? ' out' : ''}`);
@@ -382,13 +390,15 @@ function drawTable() {
   else if (!g.seats.includes(S.you)) line = 'You join from the next game';
   else if (g.out[S.you]) line = 'You are out of this game';
   else if (myTurn()) line = g.hasDrawn ? 'Throw a card, or declare' : 'Your turn: take a card';
-  else line = `${nameOf(g.turn)}'s turn`;
+  else line = `${nameOf(g.turn)}’s turn`;
   $('status').replaceChildren(document.createTextNode(line), el('small', '', lastMove()));
+  $('status').classList.toggle('mine', myTurn());
   if (g.over) {
     const b = el('button', 'btn gold', 'See results');
     b.onclick = showResults;
     $('status').append(b);
   }
+  placeNotes();
   drawHand();
 }
 
@@ -417,11 +427,11 @@ function drawTally() {
   const pure = pureCount(arrange, g.cut);
   const loose = arrange.reduce((n, x, i) => n + (kinds[i] === 'none' ? x.length : 0), 0);
   const pairs = identicalPairs(g.hand);
-  const dot = (v) => { const i = el('i'); i.style.background = `var(--${v})`; return i; };
+  const dot = (kind) => el('i', kind);
   const item = (...parts) => { const span = el('span'); span.append(...parts); return span; }; // a key never parts from its label
   $('tally').replaceChildren(item(dot('pure'), `Pure ${pure}${pure >= 3 ? ' ✓' : ' of 3'}`), ' ',
     item(dot('run'), `Run/set ${kinds.filter((k) => k === 'run' || k === 'set').length}`), ' ',
-    item(dot('loose'), `Loose ${loose}`), ...(pairs >= 5 ? [' ', item(`· Pairs ${pairs} of 8`)] : []));
+    item(dot('loose'), `Loose ${loose}`), ...(pairs >= 5 ? [' ', item(`Pairs ${pairs} of 8`)] : []));
   $('group').disabled = picked.size === 0;
   const act = myTurn() && g.hasDrawn && picked.size === 1;
   $('throw').disabled = !act;
@@ -588,7 +598,7 @@ function place() {
     const { scale = 1, side = 0, out = 0 } = swell.get(s.id) || {};
     const phi = s.phi + (side * cw) / R;
     const radius = R + out * ch + (picked.has(s.id) ? 14 : 0);
-    const half = (scale * cw) / 2;
+    const half = (scale * (cw * Math.cos(phi) + ch * Math.abs(Math.sin(phi)))) / 2; // the card is tilted
     const cx = clamp(W / 2 + radius * Math.sin(phi), half + 1, W - half - 1);
     const cy = s.hub - radius * Math.cos(phi);
     node.classList.toggle('near', scale > 1.2);
@@ -753,14 +763,32 @@ $('stock').onclick = () => net.send({ t: 'draw', from: 'stock' });
 $('open').onclick = () => net.send({ t: 'draw', from: 'open' });
 
 /* ---------- sheets ---------- */
+let opener = null; // what to go back to when the sheet closes
 function openSheet(kind, ...parts) {
+  if (drag) { letGo(); drawHand(); } // the card being moved goes back, as the hand is about to be covered
   if (kind !== 'chat') dropRec();
+  const redraw = sheet === kind; // the same sheet drawn again leaves the focus alone
+  if (!sheet) opener = document.activeElement;
   sheet = kind;
+  document.body.classList.add('sheet-open');
   document.body.classList.toggle('chatting', kind === 'chat'); // the chat lists the voice notes itself
   $('panel').replaceChildren(...parts);
+  const title = $('panel').querySelector('h2');
+  if (title) title.id = 'paneltitle';
   $('sheet').hidden = false;
+  $('app').inert = true; // nothing behind the sheet can be reached
+  if (!redraw) $('panel').focus({ preventScroll: true });
 }
-function closeSheet() { dropRec(); sheet = ''; $('sheet').hidden = true; document.body.classList.remove('chatting'); }
+function closeSheet() {
+  dropRec();
+  sheet = '';
+  $('sheet').hidden = true;
+  $('app').inert = false;
+  document.body.classList.remove('chatting', 'sheet-open');
+  if (opener?.isConnected) opener.focus({ preventScroll: true });
+  opener = null;
+}
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && sheet && !rec) closeSheet(); });
 const foot = (...buttons) => { const f = el('div', 'foot'); f.append(...buttons); return f; };
 const button = (text, fn, cls = 'btn') => { const b = el('button', cls, text); b.type = 'button'; b.onclick = fn; return b; };
 // a stray tap beside the sheet must not throw away a recording
@@ -778,34 +806,42 @@ $('declare').onclick = () => {
   const wins = checkWin(rest, groups, S.game.cut).ok || !!winningGroups(rest, S.game.cut);
   const summary = pairs >= 8 ? `You hold ${pairs} identical pairs.`
     : wins ? 'Your cards make a winning hand.' : `Your groups: ${pure} pure, ${loose} cards not in a valid group.`;
+  const declareNow = () => {
+    closeSheet();
+    picked.clear();
+    net.send({ t: 'declare', finish, groups });
+  };
   openSheet('declare',
     el('h2', '', `Throw ${short(finish)} and declare?`),
     el('p', '', summary),
     ...(wins ? [] : [el('p', '', 'A wrong declaration costs you 200 points to each other player, and you sit out the rest of the game.')]),
-    foot(button('Not yet', closeSheet), button('Declare', () => {
-      closeSheet();
-      picked.clear();
-      net.send({ t: 'declare', finish, groups });
-    }, 'btn gold')));
+    // the gold button is the choice that fits the cards
+    foot(button('Not yet', closeSheet, wins ? 'btn' : 'btn gold'),
+      button(wins ? 'Declare' : 'Declare anyway', declareNow, wins ? 'btn gold' : 'btn danger')));
 };
 
 function ledgerTable() {
   const ids = [...new Set([...S.players.map((p) => p.id), ...Object.keys(S.ledger)])];
   const table = el('table');
   const head = el('tr');
-  head.append(el('th', '', 'Owes ↓  to →'), ...ids.map((id) => el('th', '', nameOf(id))));
+  // long names are cut short so that the grid stays narrow
+  const name = (id) => { const th = el('th'); th.title = nameOf(id); th.append(el('span', 'nm', nameOf(id))); return th; };
+  head.append(el('th', '', 'Owes ↓  to →'), ...ids.map(name));
   table.append(head);
   for (const from of ids) {
     const row = el('tr');
-    row.append(el('th', '', nameOf(from)));
+    row.append(name(from));
     for (const to of ids) {
       const n = from === to ? null : S.ledger[from]?.[to] || 0;
       row.append(el('td', n > 0 ? 'owe' : '', n === null ? '–' : n > 0 ? String(n) : ''));
     }
     table.append(row);
   }
-  const total = el('tr');
-  total.append(el('th', '', 'Total'), ...ids.map((id) => { const n = roundTotal(netScore(S.ledger, id)); return el('th', '', n > 0 ? `+${n}` : String(n)); }));
+  const total = el('tr', 'total');
+  total.append(el('th', '', 'Total'), ...ids.map((id) => {
+    const n = roundTotal(netScore(S.ledger, id));
+    return el('th', n > 0 ? 'up' : n < 0 ? 'down' : '', n > 0 ? `+${n}` : String(n));
+  }));
   table.append(total);
   const wrap = el('div', 'scroll');
   wrap.append(table);
@@ -824,7 +860,7 @@ $('gridbtn').onclick = showGrid;
 $('endbtn').onclick = () => openSheet('end',
   el('h2', '', 'End this game?'),
   el('p', '', 'Nothing from it is scored, not even penalties. Earlier games stay on the points grid.'),
-  foot(button('Keep playing', closeSheet), button('End game', () => { closeSheet(); net.send({ t: 'end' }); }, 'btn gold')));
+  foot(button('Keep playing', closeSheet, 'btn gold'), button('End game', () => { closeSheet(); net.send({ t: 'end' }); }, 'btn danger')));
 
 function leaveTable() {
   net.send({ t: 'leave' });
@@ -835,7 +871,7 @@ function leaveTable() {
 function askLeave() {
   openSheet('leave', el('h2', '', 'Leave this table?'),
     el('p', '', S.game && !S.game.over ? 'The app plays your turns for 2.5 minutes, then drops you and you pay 130 points.' : 'You can join again with the table code.'),
-    foot(button('Stay', closeSheet), button('Leave', leaveTable, 'btn gold')));
+    foot(button('Stay', closeSheet, 'btn gold'), button('Leave', leaveTable, 'btn danger')));
 }
 $('leave').onclick = () => (PREVIEW ? null : leaveTable());
 
@@ -862,11 +898,13 @@ function scoredParts(g, r) {
   const how = r.by === 'pairs' ? '8 identical pairs' : r.by === 'last' ? 'last player standing' : 'sequences';
   const parts = [el('h2', '', r.winner === S.you ? 'You win!' : `${nameOf(r.winner)} wins`), el('p', '', `Won by ${how}.`)];
   for (const id of g.seats) {
-    const who = el('div', 'who');
+    const who = el('div', id === r.winner ? 'who won' : 'who');
     const head = el('div', 'head');
     const p = r.players[id];
-    head.append(el('b', '', `${nameOf(id)}${id === r.winner ? ' · winner' : ''}`),
-      el('span', '', p ? `Card points ${p.cards} · Value ${p.value.points}` : g.out[id] === 'wrong' ? 'Wrong declaration' : 'Dropped, offline'));
+    const name = el('b', '', nameOf(id));
+    if (id === r.winner) name.append(el('span', 'tag', 'Winner'));
+    head.append(name,
+      el('span', '', p ? `Card points ${p.cards}, value ${p.value.points}` : g.out[id] === 'wrong' ? 'Wrong declaration' : 'Dropped, offline'));
     who.append(head);
     if (p) {
       const fan = el('div', 'fan');
@@ -885,8 +923,14 @@ function scoredParts(g, r) {
     line.why.push(`${t.why === 'wrong' ? 'wrong declaration' : t.why} ${t.pts}`);
     pairs.set(key, line);
   }
-  parts.push(el('h3', '', 'This game'));
-  for (const l of pairs.values()) parts.push(el('p', '', `${nameOf(l.from)} → ${nameOf(l.to)}: ${l.total} (${l.why.join(', ')})`));
+  const pays = el('ul', 'pays');
+  for (const l of pairs.values()) {
+    const line = el('li'), names = el('span', '', `${nameOf(l.from)} → ${nameOf(l.to)}`);
+    names.append(el('small', '', l.why.join(', ')));
+    line.append(names, el('b', '', String(l.total)));
+    pays.append(line);
+  }
+  parts.push(el('h3', '', 'This game, who pays whom'), pays);
   return parts;
 }
 
@@ -1161,18 +1205,50 @@ $('soundbtn').onclick = () => {
 drawSound();
 
 /* ---------- home and lobby ---------- */
-function enter(msg) {
+// what is wrong is said beside the box it is about
+const BOXES = { name: 'nameerr', joincode: 'codeerr' };
+function complain(id, text) {
+  $(BOXES[id]).textContent = text;
+  $(BOXES[id]).hidden = false;
+  $(id).setAttribute('aria-invalid', 'true');
+  $(id).focus();
+}
+function clearErrors() {
+  for (const [id, err] of Object.entries(BOXES)) { $(id).removeAttribute('aria-invalid'); $(err).hidden = true; }
+}
+// a button that has been pressed spins until the table answers
+let waiting = null;
+function idle() {
+  if (!waiting) return;
+  clearTimeout(waiting.timer);
+  waiting.button.disabled = false;
+  waiting.button.removeAttribute('aria-busy');
+  waiting = null;
+}
+function enter(msg, from) {
+  clearErrors();
   const name = $('name').value.trim();
-  if (!name) { toast('Enter your name first.'); $('name').focus(); return; }
+  if (!name) { complain('name', 'Enter your name first.'); return; }
   store.set('paplooed:name', name);
+  idle();
+  from.disabled = true;
+  from.setAttribute('aria-busy', 'true');
+  waiting = { button: from, timer: setTimeout(idle, 8000) };
   net.send({ ...msg, name });
 }
-$('create').onclick = () => enter({ t: 'create' });
+$('create').onclick = () => enter({ t: 'create' }, $('create'));
 $('join').onclick = () => {
+  clearErrors();
   const room = $('joincode').value.trim().toUpperCase();
-  if (room.length !== 6) { toast('A table code has 6 characters.'); return; }
-  enter({ t: 'join', room });
+  if (room.length !== 6) { complain('joincode', 'A table code has 6 characters.'); return; }
+  enter({ t: 'join', room }, $('join'));
 };
+for (const id of Object.keys(BOXES)) $(id).addEventListener('input', clearErrors);
+// the keyboard's Go key does what the button beside the box would
+$('name').addEventListener('keydown', (e) => { if (e.key === 'Enter') $($('joincode').value.trim() ? 'join' : 'create').click(); });
+$('joincode').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('join').click(); });
+// the three value cards for a cut of 7♥, drawn just like the ones in play
+$('trio').replaceChildren(...[18, 19, 20].map((id) => cardFace(id, 19, el('span'))));
 $('deal').onclick = () => net.send({ t: 'start' });
 $('copy').onclick = () => {
   const link = `${location.origin}${location.pathname}?room=${S.room}`;
@@ -1184,7 +1260,7 @@ $('copy').onclick = () => {
 let lastSize = '';
 new ResizeObserver(() => {
   const size = `${$('hand').clientWidth}x${$('hand').clientHeight}`;
-  if (size !== lastSize && S?.game && !drag) { lastSize = size; drawHand(); }
+  if (size !== lastSize && S?.game && !drag) { lastSize = size; placeNotes(); drawHand(); }
 }).observe($('hand'));
 
 /* ---------- start ---------- */
@@ -1197,6 +1273,7 @@ if (PREVIEW) {
   const saved = store.get('paplooed:session');
   $('name').value = store.get('paplooed:name') || '';
   $('joincode').value = wanted;
+  if (wanted) { $('join').classList.add('gold'); $('create').classList.remove('gold'); }
   if (saved && (!wanted || wanted === saved.room)) {
     net.send({ t: 'join', room: saved.room, token: saved.token, name: saved.name });
   }

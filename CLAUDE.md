@@ -13,6 +13,12 @@ A 21-card Paplu game for 2 to 6 players, each on their own phone. Part of the ow
 - A new file in `public/` must also be added to `FILES` in `server.js`.
 - Check screen changes on small phones (from 320x568) as well as larger ones.
 
+## Design
+
+Checked against [Web Interface Guidelines](https://github.com/vercel-labs/web-interface-guidelines) (Vercel, MIT) and the [frontend-design skill](https://github.com/anthropics/skills/tree/main/skills/frontend-design) (Anthropic, Apache 2.0).
+
+Keep: all 21 cards in a semicircle that can be rearranged, with the neighbours growing while a card is moved; large card faces; the value cards and the last thrown card always in view (owner's requirements); pop-ups sit over the opponents' names for that reason.
+
 ## Before pushing
 
 - A push to `main` restarts the live server. Open tables, points and voice notes are lost, so tell the owner first.
@@ -20,7 +26,7 @@ A 21-card Paplu game for 2 to 6 players, each on their own phone. Part of the ow
 
 ## Where things stand (27 December 2026)
 
-Live code: commit `593d795` (Paplu Up and Paplu Down are jokers, voice notes, reconnect fix). Voice notes and sounds have been tested only in a simulated phone browser.
+Live code: the design refresh of 27 December (on top of Paplu Up and Paplu Down as jokers, voice notes, reconnect fix). Voice notes and sounds have been tested only in a simulated phone browser.
 
 The owner is checking the scoring and will say what to change, possibly by line number from the list below. Change no amounts until they do.
 
@@ -41,13 +47,9 @@ Penalties and totals:
 
 10. Wrong declaration: pay 200 to each other player
 11. Dropped after 2.5 minutes offline: pay 130 to the winner (amount is Claude's choice)
-12. A player who is out neither pays nor gets value points (Claude's choice)
+12. A player dropped for being offline still pays value points but gets none (owner's answer in the rules form). A wrong declarer neither pays nor gets them (Claude's choice)
 13. Host ends a game midway: nothing is scored
 14. The points grid nets what two players owe each other
 15. Totals round to the nearest 10 (ending 1 to 5 down, 6 to 9 up); amounts inside the grid are not rounded (Claude's choice)
 
 Amounts on lines 6 to 9 were accepted by the owner in the rules form.
-
-### Known mismatch to fix with the next change
-
-In the rules form the owner answered that players who dropped still pay value-card points. `finishGame` in `public/game.js` only charges players still in the game.

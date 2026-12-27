@@ -59,7 +59,7 @@ The app judges the cards, not how they are laid out on your screen: if any group
 
 A **marriage** (Paplu Down + Paplu + Paplu Up) is 10, and two marriages are 30. It replaces the separate points for those cards.
 
-Players who are out of a game neither pay nor receive value points **(my call)**.
+A player dropped for being offline still pays value points to whoever holds value cards, but receives none. A player out for a wrong declaration neither pays nor receives value points **(my call)**.
 
 **The grid** updates when a game is won and nets what each pair owes each other. It is points only: the app handles no money.
 

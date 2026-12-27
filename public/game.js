@@ -152,10 +152,10 @@ function finishGame(g, winner, by, declared) {
     }
   }
   for (const p of inGame) if (p !== winner) g.transfers.push({ from: p, to: winner, pts: players[p].cards, why: 'cards' });
-  // Every other player pays each holder of value cards.
+  // Every other player pays each holder of value cards, a player dropped for being offline included.
   for (const holder of inGame) {
     const pts = players[holder].value.points;
-    if (pts) for (const p of inGame) if (p !== holder) g.transfers.push({ from: p, to: holder, pts, why: 'value' });
+    if (pts) for (const p of [...inGame, ...g.dropped]) if (p !== holder) g.transfers.push({ from: p, to: holder, pts, why: 'value' });
   }
   for (const p of g.dropped) g.transfers.push({ from: p, to: winner, pts: DROP_PENALTY, why: 'offline' });
   g.over = { winner, by, players };

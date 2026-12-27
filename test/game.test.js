@@ -65,6 +65,17 @@ test('a correct declaration ends the game and settles cards and value cards', ()
   assert.ok(draw(g, 'b', 'stock').error);
 });
 
+test('a player dropped for being offline still pays value points but receives none', () => {
+  const g = riggedGame(['a', 'b', 'c']);
+  dropOffline(g, 'b');
+  draw(g, 'a', 'open');
+  const { groups, spare } = finalGroups();
+  assert.equal(declare(g, 'a', spare, groups).won, true);
+  assert.ok(g.transfers.some((t) => t.from === 'b' && t.to === 'a' && t.why === 'value' && t.pts === 2));
+  assert.ok(g.transfers.some((t) => t.from === 'b' && t.why === 'offline' && t.pts === 130));
+  assert.ok(!g.transfers.some((t) => t.to === 'b'));
+});
+
 test('a wrong declaration pays 200 to each other player; cards go back and play goes on', () => {
   const g = newGame({ seats: ['a', 'b', 'c'], rnd: seeded(21) });
   const p = g.turn;
