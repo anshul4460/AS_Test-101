@@ -40,6 +40,7 @@ npm test       # checks the rules
 |---|---|
 | `public/rules.js` | The rules: groups, winning, points |
 | `public/game.js` | One game, from deal to declaration |
+| `public/help.js` | The How to play guide shown in the game |
 | `public/room.js` | A table: seats, points grid, chat, offline players |
 | `server.js` | Holds the deck, so no phone ever receives another player's cards during a game |
 | `public/index.html`, `app.js`, `style.css` | The phone screen |

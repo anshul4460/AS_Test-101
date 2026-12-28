@@ -171,6 +171,24 @@ th:first-child{position:sticky;left:0;z-index:1}
 td.owe{background:rgba(244,165,28,.16);font-weight:700}
 tr.total th{border-top:2px solid var(--gold);font-size:17px}
 .up{color:var(--good)} .down{color:var(--warn)}
+/* how to play */
+#helpbtn{min-width:34px;font-weight:700}
+.tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;position:sticky;top:-16px;z-index:3;background:var(--cloth);padding:8px 0}
+.tabs .chip{padding:2px;font-size:15px}
+.tabs .chip[aria-selected=true]{background:var(--gold);border-color:var(--gold);color:var(--ink);font-weight:700}
+.help{--cw:46px;--ch:70px;padding:0 3px} /* room for the card shadows */
+.help h3 small{font-weight:400;font-size:13px;color:var(--muted);margin-left:6px}
+.help ul,.help ol{margin:4px 0;padding-left:20px}
+.help li{margin:3px 0}
+.help .note{font-size:14px;color:var(--muted)}
+.exrow{display:flex;flex-wrap:wrap;align-items:flex-start;gap:10px 14px;margin:8px 0}
+.exrow figure{margin:0;display:flex;flex-direction:column;align-items:center;gap:4px;min-width:56px}
+.exrow figcaption{max-width:150px;text-align:center;font-size:13px;line-height:1.25;color:var(--muted)}
+.exhand{display:flex;gap:3px}
+.way{margin:8px 0;padding:10px;border-radius:12px;background:var(--deep)}
+.way.risk{background:transparent;border:1.5px solid var(--warn)}
+.help table{width:100%;margin:6px 0}
+.help th:first-child{position:static;text-align:left}
 .emoji{display:grid;grid-template-columns:repeat(6,minmax(0,48px));gap:6px}
 .emoji button{font-size:26px;height:48px;padding:0;border-radius:12px;border:1px solid var(--line);background:var(--deep)}
 #log{list-style:none;margin:10px 0 0;padding:0;max-height:30dvh;overflow:auto}

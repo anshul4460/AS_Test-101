@@ -1,6 +1,7 @@
 // The phone screen. It only ever receives this player's own cards from the table.
 import { HAND, RANKS, SUITS, rankOf, suitOf, isWild, valueKind, classify, isPure, pureCount, identicalPairs, checkWin, winningGroups, pullPure, netScore, roundTotal } from './rules.js';
 import { VOICE_RATE, VOICE_SECONDS, encodeVoice, toWav, pack, unpack } from './voice.js';
+import { PAGES, EXAMPLE_CUT, cardId } from './help.js';
 
 const PREVIEW = !!window.PAPLOOED_PREVIEW;
 const EMOJI = ['👏', '😂', '😮', '😢', '🔥', '🤔'];
@@ -295,6 +296,7 @@ function update() {
   drawTable();
   const turn = turnNews();
   if (chat) play('chat', turn ? 1 : 0); // after the turn chime, not on top of it
+  if (turn && sheet === 'help') toast('It’s your turn.'); // the guide covers the table
   if (!hinted && arrange.some((x) => x.length > 1)) {
     hinted = true;
     store.set('paplooed:hint2', true);
@@ -1203,6 +1205,69 @@ $('soundbtn').onclick = () => {
   if (soundOn) { wake(); audio?.resume().then(() => play('turn')); } // so you hear what it sounds like
 };
 drawSound();
+
+/* ---------- how to play ---------- */
+// the cards named in a help page, drawn as they look in play
+function exampleCards(box) {
+  const ids = box.dataset.cards.split(' ').map(cardId);
+  box.className = 'exhand';
+  box.setAttribute('role', 'img');
+  box.setAttribute('aria-label', ids.map(short).join(' '));
+  box.append(...ids.map((id) => {
+    const card = cardFace(id, cardId(EXAMPLE_CUT), el('span'));
+    if (box.dataset.kind) {
+      card.dataset.kind = box.dataset.kind;
+      card.append(el('span', 'stripe'));
+    }
+    return card;
+  }));
+}
+
+let helpPage = 0; // opening it again goes back to the page last read
+function showHelp() {
+  const tabs = el('div', 'tabs');
+  tabs.setAttribute('role', 'tablist');
+  tabs.setAttribute('aria-label', 'How to play');
+  const next = button('', () => {
+    if (helpPage < PAGES.length - 1) return turnTo(helpPage + 1);
+    helpPage = 0;
+    closeSheet();
+  }, 'btn gold');
+  const pages = PAGES.map(({ id, title, html }, i) => {
+    const tab = button(title, () => turnTo(i), 'chip');
+    tab.id = `tab-${id}`;
+    tab.setAttribute('role', 'tab');
+    tab.setAttribute('aria-controls', `page-${id}`);
+    tabs.append(tab);
+    const page = el('div', 'help');
+    page.id = `page-${id}`;
+    page.setAttribute('role', 'tabpanel');
+    page.setAttribute('aria-labelledby', tab.id);
+    page.innerHTML = html; // the app's own words, with nothing a player typed
+    page.querySelectorAll('[data-cards]').forEach(exampleCards);
+    return { tab, page };
+  });
+  function turnTo(n) {
+    helpPage = n;
+    pages.forEach(({ tab, page }, i) => {
+      tab.setAttribute('aria-selected', i === n);
+      tab.tabIndex = i === n ? 0 : -1;
+      page.hidden = i !== n;
+    });
+    next.textContent = PAGES[n + 1] ? `Next: ${PAGES[n + 1].title}` : 'Got it';
+    $('panel').scrollTop = 0;
+  }
+  tabs.onkeydown = (e) => { // the arrow keys move between tabs
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    turnTo((helpPage + step + PAGES.length) % PAGES.length);
+    pages[helpPage].tab.focus();
+  };
+  openSheet('help', el('h2', '', 'How to play'), tabs, ...pages.map((p) => p.page), foot(button('Close', closeSheet), next));
+  turnTo(helpPage);
+}
+for (const id of ['howhome', 'howlobby', 'helpbtn']) $(id).onclick = showHelp;
 
 /* ---------- home and lobby ---------- */
 // what is wrong is said beside the box it is about

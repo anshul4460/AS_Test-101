@@ -359,7 +359,7 @@ export function bestArrangement(hand, cut) {
 }
 
 /* ---------- value cards, settlement, the who-owes-whom grid ---------- */
-const TABLE = { marriage: [0, 10, 30], tiplu: [0, 3, 7], paplu: [0, 2, 5, 10], jhiplu: [0, 2, 5, 10] };
+export const TABLE = { marriage: [0, 10, 30], tiplu: [0, 3, 7], paplu: [0, 2, 5, 10], jhiplu: [0, 2, 5, 10] };
 
 export function valuePoints(hand, cut) {
   const n = { tiplu: 0, paplu: 0, jhiplu: 0 };

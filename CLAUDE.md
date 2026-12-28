@@ -11,6 +11,7 @@ A 21-card Paplu game for 2 to 6 players, each on their own phone. Part of the ow
 - `npm install`, `npm test`, `npm start` (port 3000 unless `PORT` is set). No build step.
 - `rules.js`, `game.js`, `room.js` and `voice.js` in `public/` are shared by the server and the browser.
 - A new file in `public/` must also be added to `FILES` in `server.js`.
+- The in-game How to play guide is `public/help.js`. When a rule or score changes, update it and `RULES.md`. It reads most amounts from `rules.js`; the card values, rounding and offline rules are written out in words. `test/help.test.js` checks its examples.
 - Check screen changes on small phones (from 320x568) as well as larger ones.
 
 ## Design
@@ -26,7 +27,7 @@ Keep: all 21 cards in a semicircle that can be rearranged, with the neighbours g
 
 ## Where things stand (27 December 2026)
 
-Live code: the design refresh of 27 December (on top of Paplu Up and Paplu Down as jokers, voice notes, reconnect fix). Voice notes and sounds have been tested only in a simulated phone browser.
+Live code: the How to play guide of 28 December and the design refresh of 27 December (on top of Paplu Up and Paplu Down as jokers, voice notes, reconnect fix). Voice notes and sounds have been tested only in a simulated phone browser.
 
 The owner is checking the scoring and will say what to change, possibly by line number from the list below. Change no amounts until they do.
 

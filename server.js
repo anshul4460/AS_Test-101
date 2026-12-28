@@ -8,7 +8,7 @@ import { pack, unpack, VOICE_MAX } from './public/voice.js';
 
 const PORT = Number(process.env.PORT) || 3000;
 const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8' };
-const FILES = new Set(['index.html', 'style.css', 'app.js', 'rules.js', 'preview.html', 'preview.js', 'room.js', 'game.js', 'voice.js']);
+const FILES = new Set(['index.html', 'style.css', 'app.js', 'rules.js', 'preview.html', 'preview.js', 'room.js', 'game.js', 'voice.js', 'help.js']);
 const rooms = new Map();
 const sockets = new Map(); // "CODE:playerId" -> socket
 
