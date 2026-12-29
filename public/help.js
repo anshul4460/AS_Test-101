@@ -20,7 +20,7 @@ export const PAGES = [
     html: `
 <p><b>Goal:</b> sort your 21 cards into groups and declare before anyone else.</p>
 <ul>
-  <li>2 to 6 players, 21 cards each, from 3 packs with no printed jokers.</li>
+  <li>2 to 6 players, 21 cards each, from 3 packs. The Joker cards that come in a pack are left out.</li>
   <li>Play goes anticlockwise: the player after you sits on your right.</li>
 </ul>
 <h3>Your turn</h3>
@@ -35,7 +35,7 @@ export const PAGES = [
   ${show('6H', '', 'Paplu Down')}
   ${show('7H', '', 'Paplu')}
   ${show('8H', '', 'Paplu Up')}
-  ${show('7S 7D 7C', '', 'Every other 7')}
+  ${show('7S 7D 7C', '', 'The other Sevens')}
 </div>
 <p>All of these are <b>jokers</b>: they can stand in for any card. The three Paplus are also <b>value cards</b>, which earn bonus points.</p>
 <p class="note">Paplu Down and Up are one below and one above the cut card, in its suit. After King comes Ace.</p>`,

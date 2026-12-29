@@ -50,7 +50,7 @@ const nameOf = (id) => (S && id === S.you ? 'You' : S?.names[id] || 'Player');
 // rules.js calls these tiplu (the cut's own number), paplu (one up) and jhiplu (one down).
 // Players see Paplu, Paplu Up and Paplu Down.
 const ARROW = { paplu: '▲', jhiplu: '▼' }; // Paplu Up and Paplu Down
-const MANY = { 1: 'Aces', 11: 'Jacks', 12: 'Queens', 13: 'Kings' };
+const MANY = ['', 'Aces', 'Twos', 'Threes', 'Fours', 'Fives', 'Sixes', 'Sevens', 'Eights', 'Nines', 'Tens', 'Jacks', 'Queens', 'Kings'];
 
 function mini(id, cut) {
   const c = el('span', `mini${isRed(id) ? ' red' : ''}${cut !== undefined && isWild(id, cut) ? ' joker' : ''}`);
@@ -340,7 +340,7 @@ function drawValues() {
     return v;
   };
   const jokers = el('span', 'val joke');
-  jokers.append(el('b', '', `★ ${RANKS[r]}`), el('span', '', `${MANY[r] || `${RANKS[r]}s`}, Up & Down`));
+  jokers.append(el('b', '', `★ ${RANKS[r]}`), el('span', '', `All ${MANY[r]}`));
   jokers.title = 'Jokers';
   // low to high, so that Paplu (the cut card's number, in its suit) sits between the other two
   $('values').replaceChildren(item('Paplu Down', make(((r + 11) % 13) + 1)), item('Paplu', make(r)), item('Paplu Up', make((r % 13) + 1)), jokers);
