@@ -78,7 +78,7 @@ export const PAGES = [
   <div class="exrow">${show('9S 9S', '', 'One pair')}</div>
 </div>
 <p>The app checks every way of grouping your cards, so how you laid them out doesn’t matter.</p>
-<div class="way risk"><b>Wrong declaration:</b> you pay ${WRONG_PENALTY} to each other player, sit out the rest of that game and score nothing else from it. If only one player is left, they win.</div>
+<div class="way risk"><b>Wrong declaration:</b> you give ${WRONG_PENALTY} points to each other player, sit out the rest of that game and score nothing else from it. If only one player is left, they win.</div>
 <p><b>Tip:</b> build your 3 pure sequences first. Until you have them, your other groups still count against you.</p>
 <p class="note">The host can end a game midway. Nothing from it is scored.</p>`,
   },
@@ -87,7 +87,7 @@ export const PAGES = [
     title: 'Points',
     html: `
 <h3>Card points</h3>
-<p>When someone wins, every other player pays the winner for their cards:</p>
+<p>When someone wins, each other player gives the winner points for their own cards:</p>
 <table>
   <tr><th scope="row">A, K, Q, J, 10</th><td>10 each</td></tr>
   <tr><th scope="row">2 to 9</th><td>their number</td></tr>
@@ -96,11 +96,11 @@ export const PAGES = [
 <ul>
   <li><b>Fewer than 3 pure sequences:</b> every card outside your pure ones counts.</li>
   <li><b>3 or more:</b> only cards outside every group count.</li>
-  <li>Nobody pays more than <b>${CAP}</b> for cards.</li>
+  <li>Nobody gives more than <b>${CAP}</b> points for cards.</li>
 </ul>
 <p class="note">The app groups your cards the cheapest way for you.</p>
 <h3>Value card bonus</h3>
-<p>Whoever holds these at the end, win or lose, is paid by <b>each</b> other player.</p>
+<p>Whoever holds these at the end, win or lose, gets points from <b>each</b> other player.</p>
 <table>
   <tr><th scope="col">How many you hold</th><th scope="col">1</th><th scope="col">2</th><th scope="col">3</th></tr>
   ${bonus('Paplu (7♥)', TABLE.tiplu)}
@@ -109,10 +109,10 @@ export const PAGES = [
 </table>
 <p>One of each together is a <b>marriage</b>: ${TABLE.marriage[1]} points, or ${TABLE.marriage[2]} for two marriages, in place of the separate points.</p>
 <h3>Example</h3>
-<p>Meera wins. Ravi has 3 pure sequences, with K♠ and 4♦ outside any group, so he pays her <b>14</b>. He also holds a Paplu, so she pays him <b>${TABLE.tiplu[1]}</b>. On balance Ravi owes Meera <b>${14 - TABLE.tiplu[1]}</b>.</p>
+<p>Meera wins. Ravi has 3 pure sequences, with K♠ and 4♦ outside any group, so he gives her <b>14</b> points. He also holds a Paplu, so she gives him <b>${TABLE.tiplu[1]}</b>. On balance Ravi gives Meera <b>${14 - TABLE.tiplu[1]}</b>.</p>
 <h3>Going offline</h3>
-<p>The app plays your turns; come back in time and you carry on. After ${minutes} minutes you are dropped: you pay <b>${DROP_PENALTY}</b> to the winner, and still pay value points but collect none. Leaving mid-game counts the same.</p>
+<p>The app plays your turns; come back in time and you carry on. After ${minutes} minutes you are dropped: you give <b>${DROP_PENALTY}</b> points to the winner, and still give value points but get none. Leaving mid-game counts the same.</p>
 <h3>Totals</h3>
-<p>The <b>Points</b> button shows who owes whom. Totals are rounded to the nearest 10: ending in 1 to 5 goes down, 6 to 9 goes up. Points only, no money.</p>`,
+<p>The <b>Points</b> button shows who gives points to whom. Totals are rounded to the nearest 10: ending in 1 to 5 goes down, 6 to 9 goes up. Points only, no money.</p>`,
   },
 ];

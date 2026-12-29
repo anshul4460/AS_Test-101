@@ -828,7 +828,7 @@ function ledgerTable() {
   const head = el('tr');
   // long names are cut short so that the grid stays narrow
   const name = (id) => { const th = el('th'); th.title = nameOf(id); th.append(el('span', 'nm', nameOf(id))); return th; };
-  head.append(el('th', '', 'Owes ↓  to →'), ...ids.map(name));
+  head.append(el('th', '', 'Gives ↓  to →'), ...ids.map(name));
   table.append(head);
   for (const from of ids) {
     const row = el('tr');
@@ -855,7 +855,7 @@ function ledgerTable() {
 function showGrid() {
   const buttons = [button('Close', closeSheet, 'btn gold')];
   if (!PREVIEW) buttons.unshift(button('Leave table', askLeave, 'btn aside'));
-  openSheet('grid', el('h2', '', 'Points'), el('p', '', 'Updated when a game is won. Read across: what each player owes.'), ledgerTable(), foot(...buttons));
+  openSheet('grid', el('h2', '', 'Points'), el('p', '', 'Updated when a game is won. Read across: the points each player gives.'), ledgerTable(), foot(...buttons));
 }
 $('gridbtn').onclick = showGrid;
 
@@ -872,7 +872,7 @@ function leaveTable() {
 }
 function askLeave() {
   openSheet('leave', el('h2', '', 'Leave this table?'),
-    el('p', '', S.game && !S.game.over ? 'The app plays your turns for 2.5 minutes, then drops you and you pay 130 points.' : 'You can join again with the table code.'),
+    el('p', '', S.game && !S.game.over ? 'The app plays your turns for 2.5 minutes, then drops you and you give the winner 130 points.' : 'You can join again with the table code.'),
     foot(button('Stay', closeSheet, 'btn gold'), button('Leave', leaveTable, 'btn danger')));
 }
 $('leave').onclick = () => (PREVIEW ? null : leaveTable());
@@ -932,7 +932,7 @@ function scoredParts(g, r) {
     line.append(names, el('b', '', String(l.total)));
     pays.append(line);
   }
-  parts.push(el('h3', '', 'This game, who pays whom'), pays);
+  parts.push(el('h3', '', 'Points given this game'), pays);
   return parts;
 }
 
