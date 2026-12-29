@@ -107,6 +107,7 @@ export const PAGES = [
   ${bonus('Paplu Up (8♥)', TABLE.paplu)}
   ${bonus('Paplu Down (6♥)', TABLE.jhiplu)}
 </table>
+<p class="note">Nobody can hold 3 Paplu: one of the three 7♥ is the cut card, out of play.</p>
 <p>One of each together is a <b>marriage</b>: ${TABLE.marriage[1]} points, or ${TABLE.marriage[2]} for two marriages, in place of the separate points.</p>
 <h3>Example</h3>
 <p>Meera wins. Ravi has 3 pure sequences, with K♠ and 4♦ outside any group, so he gives her <b>14</b> points. He also holds a Paplu, so she gives him <b>${TABLE.tiplu[1]}</b>. On balance Ravi gives Meera <b>${14 - TABLE.tiplu[1]}</b>.</p>
