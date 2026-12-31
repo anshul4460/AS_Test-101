@@ -25,9 +25,11 @@ Keep: all 21 cards in a semicircle that can be rearranged, with the neighbours g
 - A push to `main` restarts the live server. Open tables, points and voice notes are lost, so tell the owner first.
 - For notes or docs only, put `[skip render]` in the commit message so nothing restarts.
 
-## Where things stand (27 December 2026)
+## Where things stand (31 December 2026)
 
-Live code: the How to play guide of 28 December and the design refresh of 27 December (on top of Paplu Up and Paplu Down as jokers, voice notes, reconnect fix). Voice notes and sounds have been tested only in a simulated phone browser.
+Live code: put live on 31 December are the How to play guide, points wording in place of pay and owe, and the joker label spelled out ("All Sevens"), on top of the design refresh of 27 December, Paplu Up and Paplu Down as jokers, voice notes and the reconnect fix. Voice notes and sounds have been tested only in a simulated phone browser.
+
+Play Store: the steps were explained to the owner on 29 December; the owner said to hold that work for now.
 
 The owner is checking the scoring and will say what to change, possibly by line number from the list below. Change no amounts until they do.
 
