@@ -1,7 +1,7 @@
 // The How to play pages must agree with the rules the game runs on.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classify, isWild, valueKind, points } from '../public/rules.js';
+import { classify, isWild, valueKind, points, cardScore } from '../public/rules.js';
 import { PAGES, EXAMPLE_CUT, cardId } from '../public/help.js';
 
 const cut = cardId(EXAMPLE_CUT);
@@ -21,5 +21,6 @@ test('the jokers and value cards shown belong to the example cut card', () => {
 });
 
 test('the worked example adds up', () => {
-  assert.equal(points(cardId('KS'), cut) + points(cardId('4D'), cut), 14);
+  const count = ['KS', 'QC', 'JD', '6S'].reduce((n, name) => n + points(cardId(name), cut), 0);
+  assert.deepEqual([count, cardScore(count)], [36, 4]);
 });

@@ -1,7 +1,7 @@
 // The How to play pages. Cards are written like 4S or 10H and drawn as they look in play,
 // with 7♥ as the example cut card. Amounts come from rules.js, so they follow the scoring.
 // Change the words here whenever a rule changes.
-import { TABLE, CAP, WRONG_PENALTY, DROP_PENALTY, DROP_AFTER_MS } from './rules.js';
+import { TABLE, CAP, WRONG_PENALTY, DROP_PENALTY, DROP_AFTER_MS, cardScore } from './rules.js';
 
 export const EXAMPLE_CUT = '7H';
 const FACES = { A: 1, J: 11, Q: 12, K: 13 };
@@ -87,7 +87,7 @@ export const PAGES = [
     title: 'Points',
     html: `
 <h3>Card points</h3>
-<p>When someone wins, each other player gives the winner points for their own cards:</p>
+<p>When someone wins, each other player counts their own cards:</p>
 <table>
   <tr><th scope="row">A, K, Q, J, 10</th><td>10 each</td></tr>
   <tr><th scope="row">2 to 9</th><td>their number</td></tr>
@@ -96,8 +96,8 @@ export const PAGES = [
 <ul>
   <li><b>Fewer than 3 pure sequences:</b> every card outside your pure ones counts.</li>
   <li><b>3 or more:</b> only cards outside every group count.</li>
-  <li>Nobody gives more than <b>${CAP}</b> points for cards.</li>
 </ul>
+<p>Divide that count by 10 and give the winner that many points. A 5 rounds down and 6 rounds up: 35 is 3 points, 36 is 4. The most is <b>${cardScore(CAP)}</b>.</p>
 <p class="note">The app groups your cards the cheapest way for you.</p>
 <h3>Value card bonus</h3>
 <p>Whoever holds these at the end, win or lose, gets points from <b>each</b> other player.</p>
@@ -110,10 +110,10 @@ export const PAGES = [
 <p class="note">Nobody can hold 3 Paplu: one of the three 7♥ is the cut card, out of play.</p>
 <p>One of each together is a <b>marriage</b>: ${TABLE.marriage[1]} points, or ${TABLE.marriage[2]} for two marriages, in place of the separate points.</p>
 <h3>Example</h3>
-<p>Meera wins. Ravi has 3 pure sequences, with K♠ and 4♦ outside any group, so he gives her <b>14</b> points. He also holds a Paplu, so she gives him <b>${TABLE.tiplu[1]}</b>. On balance Ravi gives Meera <b>${14 - TABLE.tiplu[1]}</b>.</p>
+<p>Meera wins. Ravi has 3 pure sequences, with K♠, Q♣, J♦ and 6♠ outside any group. That counts 36, so he gives her <b>${cardScore(36)}</b> points. He also holds a Paplu, so she gives him <b>${TABLE.tiplu[1]}</b>. On balance Ravi gives Meera <b>${cardScore(36) - TABLE.tiplu[1]}</b>.</p>
 <h3>Going offline</h3>
 <p>The app plays your turns; come back in time and you carry on. After ${minutes} minutes you are dropped: you give <b>${DROP_PENALTY}</b> points to the winner, and still give value points but get none. Leaving mid-game counts the same.</p>
 <h3>Totals</h3>
-<p>The <b>Points</b> button shows who gives points to whom. Totals are rounded to the nearest 10: ending in 1 to 5 goes down, 6 to 9 goes up. Points only, no money.</p>`,
+<p>The <b>Points</b> button shows who gives points to whom, and each player’s total. Points only, no money.</p>`,
   },
 ];

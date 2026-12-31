@@ -29,15 +29,17 @@ Keep: all 21 cards in a semicircle that can be rearranged, with the neighbours g
 
 Live code: put live on 31 December are the How to play guide, points wording in place of pay and owe, and the joker label spelled out ("All Sevens"), on top of the design refresh of 27 December, Paplu Up and Paplu Down as jokers, voice notes and the reconnect fix. Voice notes and sounds have been tested only in a simulated phone browser.
 
+Also live from 31 December, later that evening: card points score a tenth, the wrong-declaration penalty is 20, the offline drop is 13 and totals are no longer rounded.
+
 Play Store: the steps were explained to the owner on 29 December; the owner said to hold that work for now.
 
-The owner is checking the scoring and will say what to change, possibly by line number from the list below. Change no amounts until they do.
+The owner may ask for more scoring changes, possibly by line number from the list below. Change no other amounts unless they do.
 
 1. A, K, Q, J, 10 are 10 each; 2 to 9 count their number
 2. Jokers are 0: every card of the cut number, plus Paplu Up and Paplu Down
 3. Loser with fewer than 3 pure sequences: everything outside the pure ones counts
 4. Loser with 3 or more: only cards outside every group count (pairs are not groups: Claude's choice)
-5. Most a loser pays for cards: 130. The winner pays no card points
+5. The card count is capped at 130, then scores a tenth, a 5 rounding down (owner, 31 December): 13 at most. The winner gives no card points
 
 Value cards are in the cut suit. Anyone still in the game who holds them is paid by each other player (one / two / three held):
 
@@ -48,11 +50,11 @@ Value cards are in the cut suit. Anyone still in the game who holds them is paid
 
 Penalties and totals:
 
-10. Wrong declaration: pay 200 to each other player
-11. Dropped after 2.5 minutes offline: pay 130 to the winner (amount is Claude's choice)
+10. Wrong declaration: give 20 to each other player (owner, 31 December)
+11. Dropped after 2.5 minutes offline: give 13 to the winner (Claude's choice: the card maximum)
 12. A player dropped for being offline still pays value points but gets none (owner's answer in the rules form). A wrong declarer neither pays nor gets them (Claude's choice)
 13. Host ends a game midway: nothing is scored
 14. The points grid nets what two players owe each other
-15. Totals round to the nearest 10 (ending 1 to 5 down, 6 to 9 up); amounts inside the grid are not rounded (Claude's choice)
+15. Totals are the exact sums, no longer rounded to 10 (Claude's reading of the owner's answer of 31 December)
 
 Amounts on lines 6 to 9 were accepted by the owner in the rules form.

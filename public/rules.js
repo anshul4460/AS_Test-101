@@ -3,8 +3,8 @@
 export const HAND = 21;
 export const DECK_SIZE = 156;
 export const CAP = 130;            // most card points anyone loses in one game
-export const WRONG_PENALTY = 200;  // wrong declaration: paid to EACH other player still in
-export const DROP_PENALTY = 130;   // offline too long: paid to the winner
+export const WRONG_PENALTY = 20;   // wrong declaration: paid to EACH other player still in
+export const DROP_PENALTY = 13;    // offline too long: paid to the winner
 export const DROP_AFTER_MS = 150000;
 export const RANKS = ['', 'A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
 export const SUITS = ['♠', '♥', '♦', '♣'];
@@ -385,5 +385,5 @@ export function addToLedger(ledger, transfers) {
 
 export const netScore = (ledger, p) => -Object.values(ledger[p] || {}).reduce((a, b) => a + b, 0);
 
-// Totals are shown to the nearest 10: ending in 1 to 5 goes down, 6 to 9 goes up. Minus totals round the same way by size.
-export const roundTotal = (n) => Math.sign(n) * Math.floor((Math.abs(n) + 4) / 10) * 10 || 0;
+// A loser's card count scores a tenth of itself: a 5 rounds down, 6 rounds up (35 is 3, 36 is 4).
+export const cardScore = (count) => Math.floor((count + 4) / 10);

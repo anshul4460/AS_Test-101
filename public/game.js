@@ -1,6 +1,6 @@
 // One game (deal to declaration). No timers or network here, so it can be tested directly.
 import {
-  HAND, DECK_SIZE, WRONG_PENALTY, DROP_PENALTY, checkWin, winningGroups, bestArrangement, valuePoints,
+  HAND, DECK_SIZE, WRONG_PENALTY, DROP_PENALTY, cardScore, checkWin, winningGroups, bestArrangement, valuePoints,
 } from './rules.js';
 
 export function shuffle(a, rnd = Math.random) {
@@ -151,7 +151,7 @@ function finishGame(g, winner, by, declared) {
       players[p] = { cards: p === winner ? 0 : best.points, value, groups: best.groups, loose: best.loose };
     }
   }
-  for (const p of inGame) if (p !== winner) g.transfers.push({ from: p, to: winner, pts: players[p].cards, why: 'cards' });
+  for (const p of inGame) if (p !== winner) g.transfers.push({ from: p, to: winner, pts: cardScore(players[p].cards), why: 'cards' });
   // Every other player pays each holder of value cards, a player dropped for being offline included.
   for (const holder of inGame) {
     const pts = players[holder].value.points;

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { newGame, draw, discard, declare, dropOffline, stillIn, view } from '../public/game.js';
 import { Room } from '../public/room.js';
-import { bestArrangement, checkWin, netScore } from '../public/rules.js';
+import { bestArrangement, cardScore, checkWin, netScore } from '../public/rules.js';
 import { card, cards } from './helpers.js';
 
 const seeded = (s) => () => (s = (s * 48271) % 2147483647) / 2147483647;
@@ -59,7 +59,7 @@ test('a correct declaration ends the game and settles cards and value cards', ()
   for (const p of ['b', 'c']) {
     const cardsPaid = g.transfers.find((t) => t.from === p && t.why === 'cards');
     assert.equal(cardsPaid.to, 'a');
-    assert.equal(cardsPaid.pts, bestArrangement(g.hands[p], g.cut).points);
+    assert.equal(cardsPaid.pts, cardScore(bestArrangement(g.hands[p], g.cut).points));
     assert.ok(g.transfers.some((t) => t.from === p && t.to === 'a' && t.why === 'value' && t.pts === 2));
   }
   assert.ok(draw(g, 'b', 'stock').error);
@@ -72,17 +72,17 @@ test('a player dropped for being offline still pays value points but receives no
   const { groups, spare } = finalGroups();
   assert.equal(declare(g, 'a', spare, groups).won, true);
   assert.ok(g.transfers.some((t) => t.from === 'b' && t.to === 'a' && t.why === 'value' && t.pts === 2));
-  assert.ok(g.transfers.some((t) => t.from === 'b' && t.why === 'offline' && t.pts === 130));
+  assert.ok(g.transfers.some((t) => t.from === 'b' && t.why === 'offline' && t.pts === 13));
   assert.ok(!g.transfers.some((t) => t.to === 'b'));
 });
 
-test('a wrong declaration pays 200 to each other player; cards go back and play goes on', () => {
+test('a wrong declaration gives 20 points to each other player; cards go back and play goes on', () => {
   const g = newGame({ seats: ['a', 'b', 'c'], rnd: seeded(21) });
   const p = g.turn;
   draw(g, p, 'stock');
   const res = declare(g, p, g.hands[p][0], [g.hands[p].slice(1)]);
   assert.equal(res.won, false);
-  assert.deepEqual(g.transfers.map((t) => t.pts), [200, 200]);
+  assert.deepEqual(g.transfers.map((t) => t.pts), [20, 20]);
   assert.equal(g.out[p], 'wrong');
   assert.equal(g.hands[p].length, 0);
   assert.equal(stillIn(g).length, 2);
@@ -107,7 +107,7 @@ function table(n = 3) {
   return { room, players, sent };
 }
 
-test('offline players are played for, then dropped after 2.5 minutes and charged 130', () => {
+test('offline players are played for, then dropped after 2.5 minutes and charged 13', () => {
   const { room, players } = table(3);
   room.handle(players[0].id, { t: 'start' });
   const away = room.game.turn;
@@ -186,7 +186,7 @@ test('leaving the lobby frees the seat; leaving mid-game counts as going offline
   assert.equal(room.hostId, players[1].id);
   for (let i = 0; i < 320; i++) room.tick(500);
   assert.equal(room.game.over.winner, players[1].id);
-  assert.equal(room.ledger[players[0].id][players[1].id] >= 130, true);
+  assert.equal(room.ledger[players[0].id][players[1].id] >= 13, true);
   assert.equal(room.players.length, 1, 'a player who left is cleared once the game ends');
 });
 
@@ -227,7 +227,7 @@ test('the host can end a game midway and nothing from it is scored, penalties in
   const before = structuredClone(room.ledger);
   assert.equal(room.hostId, host.id);
   room.handle(host.id, { t: 'start' });
-  const p = room.game.turn; // one wrong declaration first, which would cost 200 each
+  const p = room.game.turn; // one wrong declaration first, which would cost 20 each
   room.handle(p, { t: 'draw', from: 'stock' });
   room.handle(p, { t: 'declare', finish: room.game.hands[p][0], groups: [room.game.hands[p].slice(1)] });
   assert.ok(room.game.transfers.length);

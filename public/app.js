@@ -1,5 +1,5 @@
 // The phone screen. It only ever receives this player's own cards from the table.
-import { HAND, RANKS, SUITS, rankOf, suitOf, isWild, valueKind, classify, isPure, pureCount, identicalPairs, checkWin, winningGroups, pullPure, netScore, roundTotal } from './rules.js';
+import { HAND, RANKS, SUITS, rankOf, suitOf, isWild, valueKind, classify, isPure, pureCount, identicalPairs, checkWin, winningGroups, pullPure, netScore, cardScore, WRONG_PENALTY, DROP_PENALTY } from './rules.js';
 import { VOICE_RATE, VOICE_SECONDS, encodeVoice, toWav, pack, unpack } from './voice.js';
 import { PAGES, EXAMPLE_CUT, cardId } from './help.js';
 
@@ -816,7 +816,7 @@ $('declare').onclick = () => {
   openSheet('declare',
     el('h2', '', `Throw ${short(finish)} and declare?`),
     el('p', '', summary),
-    ...(wins ? [] : [el('p', '', 'A wrong declaration costs you 200 points to each other player, and you sit out the rest of the game.')]),
+    ...(wins ? [] : [el('p', '', `A wrong declaration costs you ${WRONG_PENALTY} points to each other player, and you sit out the rest of the game.`)]),
     // the gold button is the choice that fits the cards
     foot(button('Not yet', closeSheet, wins ? 'btn' : 'btn gold'),
       button(wins ? 'Declare' : 'Declare anyway', declareNow, wins ? 'btn gold' : 'btn danger')));
@@ -841,14 +841,14 @@ function ledgerTable() {
   }
   const total = el('tr', 'total');
   total.append(el('th', '', 'Total'), ...ids.map((id) => {
-    const n = roundTotal(netScore(S.ledger, id));
+    const n = netScore(S.ledger, id);
     return el('th', n > 0 ? 'up' : n < 0 ? 'down' : '', n > 0 ? `+${n}` : String(n));
   }));
   table.append(total);
   const wrap = el('div', 'scroll');
   wrap.append(table);
   const box = el('div');
-  box.append(wrap, el('p', 'fine', 'Totals are rounded to the nearest 10 (a 5 rounds down).'));
+  box.append(wrap);
   return box;
 }
 
@@ -872,7 +872,7 @@ function leaveTable() {
 }
 function askLeave() {
   openSheet('leave', el('h2', '', 'Leave this table?'),
-    el('p', '', S.game && !S.game.over ? 'The app plays your turns for 2.5 minutes, then drops you and you give the winner 130 points.' : 'You can join again with the table code.'),
+    el('p', '', S.game && !S.game.over ? `The app plays your turns for 2.5 minutes, then drops you and you give the winner ${DROP_PENALTY} points.` : 'You can join again with the table code.'),
     foot(button('Stay', closeSheet, 'btn gold'), button('Leave', leaveTable, 'btn danger')));
 }
 $('leave').onclick = () => (PREVIEW ? null : leaveTable());
@@ -906,7 +906,7 @@ function scoredParts(g, r) {
     const name = el('b', '', nameOf(id));
     if (id === r.winner) name.append(el('span', 'tag', 'Winner'));
     head.append(name,
-      el('span', '', p ? `Card points ${p.cards}, value ${p.value.points}` : g.out[id] === 'wrong' ? 'Wrong declaration' : 'Dropped, offline'));
+      el('span', '', p ? `Card points ${p.cards ? `${p.cards} → ${cardScore(p.cards)}` : 0}, value ${p.value.points}` : g.out[id] === 'wrong' ? 'Wrong declaration' : 'Dropped, offline'));
     who.append(head);
     if (p) {
       const fan = el('div', 'fan');

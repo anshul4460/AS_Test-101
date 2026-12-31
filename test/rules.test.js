@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  classify, checkWin, winningGroups, pullPure, pureCount, bestArrangement, valuePoints, points, isWild, addToLedger, netScore, roundTotal, isPure, HAND,
+  classify, checkWin, winningGroups, pullPure, pureCount, bestArrangement, valuePoints, points, isWild, addToLedger, netScore, cardScore, isPure, HAND,
 } from '../public/rules.js';
 import { card, cards, hand, randomWin } from './helpers.js';
 
@@ -270,10 +270,7 @@ test('finished pure sequences are found inside a suit block, as many as there ar
   assert.deepEqual(names('9C 9C 9C 2D'), [[3], 1]);
 });
 
-test('totals round to the nearest 10, with a 5 going down', () => {
-  const cases = [[0, 0], [4, 0], [5, 0], [6, 10], [10, 10], [14, 10], [15, 10], [16, 20], [99, 100], [125, 120], [126, 130], [130, 130]];
-  for (const [n, want] of cases) {
-    assert.ok(Object.is(roundTotal(n), want), `${n} gives ${roundTotal(n)}`);
-    if (n) assert.ok(Object.is(roundTotal(-n), want ? -want : 0), `${-n} gives ${roundTotal(-n)}`);
-  }
+test('a card count scores a tenth, with a 5 rounding down', () => {
+  const cases = [[0, 0], [4, 0], [5, 0], [6, 1], [14, 1], [15, 1], [16, 2], [31, 3], [35, 3], [36, 4], [125, 12], [126, 13], [130, 13]];
+  for (const [count, want] of cases) assert.equal(cardScore(count), want, `${count} gives ${cardScore(count)}`);
 });

@@ -37,17 +37,18 @@ The app judges the cards, not how they are laid out on your screen: if any group
 
 **Ending a game:** the host can end a game midway. Nothing from it is scored, penalties included.
 
-**Wrong declaration:** you pay 200 to each other player still in, you are out of that game, and your cards go back into the deck. If only one player is left, they win.
+**Wrong declaration:** you give 20 points to each other player still in, you are out of that game, and your cards go back into the deck. If only one player is left, they win.
 
 ## Points
 
-**Card points** (paid to the winner, at most 130)
+**Card points** (each loser gives them to the winner)
 
 - A, K, Q, J and 10 are 10 points. 2 to 9 count their number. Jokers are 0.
 - Paplu Up and Paplu Down are jokers, so left outside your groups they cost nothing, and still earn their value points.
 - The app arranges each losing hand in the cheapest way.
 - With fewer than 3 pure sequences, **only the pure ones are free** **(my call)**.
 - With 3 or more, only cards left outside every group count.
+- That card count (at most 130) then scores a tenth, a 5 rounding down: 35 scores 3, 36 scores 4, and the most is 13.
 
 **Value cards** (each holder is paid by every other player)
 
@@ -63,12 +64,12 @@ A player dropped for being offline still pays value points to whoever holds valu
 
 **The grid** updates when a game is won and nets what each pair owes each other. It is points only: the app handles no money.
 
-**Totals are rounded** to the nearest 10: one ending in 1 to 5 goes down (125 is 120), one ending in 6 to 9 goes up (126 is 130). Minus totals round the same way by size. The amounts inside the grid are not rounded **(my call)**, so the rounded totals may not add up to exactly zero.
+**Totals** are the exact sums. Only card counts are rounded **(my call)**.
 
 ## Offline players
 
 - The app draws and throws for them.
-- After 2.5 minutes they are dropped and pay 130 to the winner.
+- After 2.5 minutes they are dropped and give 13 points to the winner **(my call: the same as the card maximum)**.
 - The clock stops if nobody at the table is online **(my call)**.
 - Leaving mid-game counts as going offline. Come back with the same name to get your seat back.
 - If the host is offline for a minute, another player takes over dealing **(my call)**.
