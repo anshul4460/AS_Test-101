@@ -44,6 +44,26 @@ let pin = ['left', 'right'].includes(store.get('paplooed:pin')) ? store.get('pap
 let hinted = !!store.get('paplooed:hint2');
 
 const suitMark = (s) => `${SUITS[s]}\uFE0E`;
+// The suits are drawn, not typed: phone fonts made them small and thin, and a spade looked much like a club.
+const SHAPES = [ // spade, heart, diamond, club, in the order of SUITS; each fills a 24 by 24 box
+  'M12 .8C17.9 5.8 23 9.6 23 14.4C23 17.5 20.7 19.6 17.9 19.6C16 19.6 14.3 18.7 13.4 17.2C13.5 19.9 14.5 21.8 16.3 23.2H7.7C9.5 21.8 10.5 19.9 10.6 17.2C9.7 18.7 8 19.6 6.1 19.6C3.3 19.6 1 17.5 1 14.4C1 9.6 6.1 5.8 12 .8Z',
+  'M12 22.4C5.4 17.4 1 13.2 1 8.3C1 4.7 3.7 2 7.1 2C9.2 2 11 3.1 12 5C13 3.1 14.8 2 16.9 2C20.3 2 23 4.7 23 8.3C23 13.2 18.6 17.4 12 22.4Z',
+  'M12 .6C14.7 5 17.8 8.8 21.4 12C17.8 15.2 14.7 19 12 23.4C9.3 19 6.2 15.2 2.6 12C6.2 8.8 9.3 5 12 .6Z',
+  // three round leaves, the join between them, and the stem
+  'M6.8 6.4a5.2 5.2 0 1 0 10.4 0a5.2 5.2 0 1 0-10.4 0ZM1 14.4a5.2 5.2 0 1 0 10.4 0a5.2 5.2 0 1 0-10.4 0ZM12.6 14.4a5.2 5.2 0 1 0 10.4 0a5.2 5.2 0 1 0-10.4 0ZM8.8 12.6a3.2 3.2 0 1 0 6.4 0a3.2 3.2 0 1 0-6.4 0ZM10.8 13C10.8 18.4 9.8 21.4 7.7 23.2H16.3C14.2 21.4 13.2 18.4 13.2 13Z',
+];
+function pip(s, cls = '') {
+  const draw = (tag, attrs) => {
+    const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, value);
+    return node;
+  };
+  const icon = draw('svg', { viewBox: '0 0 24 24', class: `pip ${cls}`, role: 'img', 'aria-label': SUITS[s] });
+  icon.append(draw('path', { d: SHAPES[s] }));
+  return icon;
+}
+// a line of text that names cards, with each suit drawn
+const withPips = (text) => text.split(/([♠♥♦♣])\uFE0E/).map((part) => (SUITS.includes(part) ? pip(SUITS.indexOf(part), 'inline') : part));
 const short = (id) => RANKS[rankOf(id)] + suitMark(suitOf(id));
 const isRed = (id) => suitOf(id) === 1 || suitOf(id) === 2;
 const nameOf = (id) => (S && id === S.you ? 'You' : S?.names[id] || 'Player');
@@ -54,7 +74,7 @@ const MANY = ['', 'Aces', 'Twos', 'Threes', 'Fours', 'Fives', 'Sixes', 'Sevens',
 
 function mini(id, cut) {
   const c = el('span', `mini${isRed(id) ? ' red' : ''}${cut !== undefined && isWild(id, cut) ? ' joker' : ''}`);
-  c.append(el('span', '', RANKS[rankOf(id)]), el('span', '', suitMark(suitOf(id))));
+  c.append(el('span', '', RANKS[rankOf(id)]), pip(suitOf(id)));
   return c;
 }
 
@@ -393,7 +413,9 @@ function drawTable() {
   else if (g.out[S.you]) line = 'You are out of this game';
   else if (myTurn()) line = g.hasDrawn ? 'Throw a card, or declare' : 'Your turn: take a card';
   else line = `${nameOf(g.turn)}’s turn`;
-  $('status').replaceChildren(document.createTextNode(line), el('small', '', lastMove()));
+  const move = el('small');
+  move.append(...withPips(lastMove()));
+  $('status').replaceChildren(document.createTextNode(line), move);
   $('status').classList.toggle('mine', myTurn());
   if (g.over) {
     const b = el('button', 'btn gold', 'See results');
@@ -408,7 +430,7 @@ function cardFace(id, cut, node) {
   const kind = valueKind(id, cut);
   const wild = isWild(id, cut); // every value card is a joker too
   node.className = `card${isRed(id) ? ' red' : ''}${kind ? ' value' : ''}${wild ? ' wild' : ''}`;
-  node.append(el('span', 'r', RANKS[rankOf(id)]), el('span', 's', suitMark(suitOf(id))));
+  node.append(el('span', 'r', RANKS[rankOf(id)]), pip(suitOf(id), 's'));
   if (wild) {
     const tag = el('span', 'k');
     const star = el('i', '', '★');
@@ -813,8 +835,10 @@ $('declare').onclick = () => {
     picked.clear();
     net.send({ t: 'declare', finish, groups });
   };
+  const ask = el('h2');
+  ask.append(...withPips(`Throw ${short(finish)} and declare?`));
   openSheet('declare',
-    el('h2', '', `Throw ${short(finish)} and declare?`),
+    ask,
     el('p', '', summary),
     ...(wins ? [] : [el('p', '', `A wrong declaration costs you ${WRONG_PENALTY} points to each other player, and you sit out the rest of the game.`)]),
     // the gold button is the choice that fits the cards

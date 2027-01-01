@@ -112,19 +112,23 @@ button:disabled{opacity:.38;cursor:default}
 #hand{position:relative;flex:1 1 0;min-height:112px;touch-action:none;-webkit-touch-callout:none}
 
 /* cards */
+.pip{display:block;flex:none;width:1em;height:1em;fill:currentColor}
+.pip.inline{display:inline-block;vertical-align:-.1em}
 .card{display:block;flex:none;position:relative;width:var(--cw);height:var(--ch);background:var(--cream);color:var(--ink);border-radius:7px;box-shadow:0 1px 5px rgba(0,0,0,.5);font-weight:700;line-height:1;text-align:left}
 .card.red{color:var(--red)}
-.card .r{position:absolute;left:4px;top:11px;font-size:calc(var(--cw)*.43);letter-spacing:-.05em}
-.card .s{position:absolute;left:4px;top:calc(var(--cw)*.41 + 11px);font-size:calc(var(--cw)*.36)}
-.card .k{position:absolute;left:3px;top:calc(var(--cw)*.76 + 11px);font-size:max(11px,calc(var(--cw)*.21));font-weight:700;color:#8a5a00;white-space:nowrap;letter-spacing:-.02em;display:flex;flex-direction:column;align-items:flex-start;line-height:1}
+.card .r{position:absolute;left:4px;top:10px;font-size:calc(var(--cw)*.43);letter-spacing:-.05em}
+.card .s{position:absolute;left:3px;top:calc(var(--cw)*.43 + 10px);width:calc(var(--cw)*.4);height:calc(var(--cw)*.4)}
+.card .k{position:absolute;left:3px;top:calc(var(--cw)*.83 + 10px);font-size:max(10px,calc(var(--cw)*.2));font-weight:700;color:#8a5a00;white-space:nowrap;letter-spacing:-.02em;display:flex;flex-direction:column;align-items:flex-start;line-height:.95}
 .card .k i{font-style:normal;font-size:1.5em;line-height:1;color:#b87400}
-.card .k i:not(:only-child){font-size:1.1em} /* star and name must both fit on the card */
+.card .k i:not(:only-child){font-size:1em} /* star and name must both fit on the card */
 .card .k small{font-size:.66em;margin-right:-1px;vertical-align:.12em} /* Up or Down */
 /* the group colour runs along the top edge, which no other card ever covers */
 .card .stripe{position:absolute;left:4px;right:4px;top:5px;height:2px;border-radius:3px;background:var(--loose)}
 .card[data-kind=pure] .stripe,.card[data-kind=tunnela] .stripe{top:3px;height:6px;background:var(--pure)}
 .card[data-kind=run] .stripe,.card[data-kind=set] .stripe{top:3px;height:6px;background:repeating-linear-gradient(90deg,var(--run) 0 9px,transparent 9px 12px)}
 /* jokers and value cards are gold at the top, the part that always shows */
+/* the deck pile and open card are never covered, so their joker mark has the free corner */
+.pile .card .k{left:auto;top:auto;right:2px;bottom:2px;align-items:flex-end}
 .card.value{background:linear-gradient(180deg,#ffe6ad,var(--cream) 62%)}
 .card.wild{background:linear-gradient(180deg,#ffd363,var(--cream) 70%)}
 #hand .card{position:absolute;left:0;top:0;transition:transform .18s ease;cursor:grab}
@@ -137,6 +141,8 @@ button:disabled{opacity:.38;cursor:default}
 .back em{font-style:normal;background:var(--deep);color:var(--cream);border-radius:999px;padding:2px 7px;font-size:14px}
 .mini{--cw:28px;--ch:36px;display:inline-flex;align-items:center;justify-content:center;width:var(--cw);height:var(--ch);border-radius:4px;background:var(--cream);color:var(--ink);font-weight:700;font-size:14px;flex-direction:column;line-height:1}
 .mini.red{color:var(--red)}
+.mini .pip{width:1.15em;height:1.15em}
+.val .mini .pip{width:1.05em;height:1.05em}
 .mini.joker{box-shadow:inset 0 -4px 0 var(--gold)}
 .empty{width:var(--cw);height:var(--ch);border:2px dashed var(--line);border-radius:7px}
 
