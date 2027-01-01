@@ -8,7 +8,7 @@ import { pack, unpack, VOICE_MAX } from './public/voice.js';
 
 const PORT = Number(process.env.PORT) || 3000;
 const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8' };
-const FILES = new Set(['index.html', 'style.css', 'app.js', 'rules.js', 'preview.html', 'preview.js', 'room.js', 'game.js', 'voice.js', 'help.js']);
+const FILES = new Set(['index.html', 'style.css', 'app.js', 'rules.js', 'preview.html', 'preview.js', 'room.js', 'game.js', 'voice.js', 'help.js', 'bot.js']);
 const rooms = new Map();
 const sockets = new Map(); // "CODE:playerId" -> socket
 
@@ -115,6 +115,7 @@ wss.on('connection', (ws) => {
         sockets.set(key, ws);
         if (old && old !== ws) old.close(4000, 'opened elsewhere');
         say({ t: 'joined', room: room.code, id: me, token: out.player.token });
+        if (m.t === 'create' && m.computer === true) room.addBot(me); // "Play with computer"
         room.broadcast();
       } else if (room) {
         room.handle(me, m);
@@ -140,8 +141,9 @@ wss.on('connection', (ws) => {
 
 setInterval(() => {
   for (const [code, room] of rooms) {
-    room.tick(500);
-    room.idleMs = room.players.some((p) => p.online) ? 0 : (room.idleMs || 0) + 500;
+    try { room.tick(500); } catch (err) { console.error(err); }
+    // computer players are always there, so only people keep a table open
+    room.idleMs = room.players.some((p) => p.online && !p.bot) ? 0 : (room.idleMs || 0) + 500;
     if (room.idleMs > 6 * 3600 * 1000) rooms.delete(code);
   }
 }, 500);

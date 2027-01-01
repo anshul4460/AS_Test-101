@@ -15,7 +15,7 @@ The code is in this repository. You need a free [Render](https://render.com) acc
 
 **2. Play**
 
-Enter your name, **Create a table**, then **Copy invite link** and send it to your friends.
+Enter your name, **Create a table**, then **Copy invite link** and send it to your friends. Or choose **Play with computer** and add up to 5 computer players.
 
 ## Limits of the free plan
 
@@ -32,7 +32,7 @@ npm start      # then open http://localhost:3000
 npm test       # checks the rules
 ```
 
-`http://localhost:3000/preview.html` is the practice table with two stand-in players.
+`http://localhost:3000/preview.html` is the practice table against 1 to 5 computer players.
 
 ## What is where
 
@@ -41,7 +41,8 @@ npm test       # checks the rules
 | `public/rules.js` | The rules: groups, winning, points |
 | `public/game.js` | One game, from deal to declaration |
 | `public/help.js` | The How to play guide shown in the game |
-| `public/room.js` | A table: seats, points grid, chat, offline players |
+| `public/bot.js` | The computer player |
+| `public/room.js` | A table: seats, points grid, chat, offline and computer players |
 | `server.js` | Holds the deck, so no phone ever receives another player's cards during a game |
 | `public/index.html`, `app.js`, `style.css` | The phone screen |
 | `public/preview.html`, `preview.js` | The practice table |

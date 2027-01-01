@@ -22,6 +22,7 @@ export const PAGES = [
 <ul>
   <li>2 to 6 players, 21 cards each, from 3 packs. The Joker cards that come in a pack are left out.</li>
   <li>Play goes anticlockwise: the player after you sits on your right.</li>
+  <li>No friends free? Choose <b>Play with computer</b>, then <b>Add computer player</b> for up to 5. They see only their own cards.</li>
 </ul>
 <h3>Your turn</h3>
 <ol>

@@ -89,3 +89,22 @@ test('a late join from a connection the screen has given up on does not take the
   await pause();
   assert.equal(newer.seen.at(-1).chat.at(-1).text, 'still here');
 });
+
+test('"Play with computer" opens a table that already has a computer player', async (t) => {
+  const port = 20000 + Math.floor(Math.random() * 20000);
+  const server = spawn(process.execPath, ['server.js'], { cwd: root, env: { ...process.env, PORT: String(port) }, stdio: ['ignore', 'pipe', 'ignore'] });
+  t.after(() => server.kill());
+  await new Promise((done, fail) => {
+    server.stdout.once('data', done);
+    server.once('exit', fail);
+  });
+  const ws = new WebSocket(`ws://127.0.0.1:${port}`);
+  t.after(() => ws.close());
+  const state = await new Promise((done, fail) => {
+    ws.on('open', () => ws.send(JSON.stringify({ t: 'create', name: 'Anshul', computer: true })));
+    ws.on('message', (d) => { const m = JSON.parse(d.toString()); if (m.t === 'state') done(m); });
+    ws.on('error', fail);
+  });
+  assert.deepEqual(state.players.map((p) => [p.name, !!p.bot]), [['Anshul', false], ['Bot 1', true]]);
+  assert.equal((await fetch(`http://127.0.0.1:${port}/bot.js`)).status, 200);
+});

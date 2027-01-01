@@ -1,6 +1,7 @@
 // The agreed Paplu rules. Used by the server (authoritative) and the browser (group colours).
 // A card is a number 0..155: three decks of 52. Rank 1 is the Ace; suits are 0 ♠, 1 ♥, 2 ♦, 3 ♣.
 export const HAND = 21;
+export const MAX_PLAYERS = 6;
 export const DECK_SIZE = 156;
 export const CAP = 130;            // most card points anyone loses in one game
 export const WRONG_PENALTY = 20;   // wrong declaration: paid to EACH other player still in

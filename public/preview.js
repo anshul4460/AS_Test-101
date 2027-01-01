@@ -1,4 +1,4 @@
-// Runs a table inside the browser with two stand-in players, to try the screen without a server.
+// Runs a table inside the browser against computer players, to try the game without a server.
 import { Room } from './room.js';
 
 // three decks, so a second or third copy of a card gets the next number
@@ -12,7 +12,7 @@ function cards(text) {
 }
 
 // You hold 20 cards of a winning hand plus Q♣; the missing Q♥ is on the open pile.
-function nearWin() {
+function nearWin(others) {
   const mine = cards('AS 2S 3S 10H JH 4D 5D 6D 9C 9C 9C KS KD 7S 8H 8C 8D 2C 3C 7D QC');
   const cut = 2 * 52 + 13 + 6; // 7♥
   const open = 13 + 11;        // Q♥
@@ -22,7 +22,7 @@ function nearWin() {
     [rest[i], rest[j]] = [rest[j], rest[i]];
   }
   const groups = [mine.slice(0, 3), mine.slice(3, 5), mine.slice(5, 8), mine.slice(8, 11), mine.slice(11, 14), mine.slice(14, 17), mine.slice(17, 20), [mine[20]]];
-  return { deck: [...mine, ...rest.splice(0, 42), cut, open, ...rest], groups };
+  return { deck: [...mine, ...rest.splice(0, 21 * others), cut, open, ...rest], groups };
 }
 
 export function previewNet(onMessage) {
@@ -35,28 +35,39 @@ export function previewNet(onMessage) {
     send: (to, msg) => { if (to === me) { const copy = msg.t === 'clip' ? msg : JSON.parse(JSON.stringify(msg)); queueMicrotask(() => onMessage(copy)); } },
   });
   me = room.join({ name: 'Player' }).player.id;
-  room.join({ name: 'Asha', bot: true });
-  room.join({ name: 'Ravi', bot: true });
+  // adds or removes computer players until there are this many; only between games
+  const seatBots = (count) => {
+    const bots = room.players.filter((p) => p.bot);
+    for (const p of bots.slice(count)) room.remove(me, p.id);
+    for (let k = bots.length; k < count; k++) room.addBot(me);
+  };
+  seatBots(2);
   setInterval(() => room.tick(500), 500);
-  const KEPT = ['players', 'names', 'ledger', 'game', 'gameNo', 'dealerId', 'hostId', 'chat', 'turnMs', 'turnNo'];
-  window.claude?.hot?.snapshot(() => Object.fromEntries(KEPT.map((k) => [k, room[k]])));
+  const KEPT = ['players', 'names', 'botIds', 'ledger', 'game', 'gameNo', 'dealerId', 'hostId', 'chat', 'turnMs', 'turnNo'];
+  window.claude?.hot?.snapshot(() => Object.fromEntries(KEPT.map((k) => [k, k === 'botIds' ? [...room.botIds] : room[k]])));
 
   const net = {
     groups: null,
     send(m) { room.handle(me, m); },
     rejoinWith() {},
     deal(rigged) {
-      const set = rigged ? nearWin() : null;
-      net.groups = set?.groups || null;
       room.game = null;
+      seatBots(Number(rivals.value));
+      const set = rigged ? nearWin(room.players.length - 1) : null;
+      net.groups = set?.groups || null;
       room.handle(me, set ? { t: 'start', deck: set.deck } : { t: 'start' });
     },
   };
 
   const bar = document.createElement('div');
   bar.id = 'previewbar';
-  const label = document.createElement('span');
-  label.textContent = 'Preview, 2 stand-ins';
+  const label = document.createElement('label');
+  label.textContent = 'Bots ';
+  const rivals = document.createElement('select');
+  rivals.id = 'rivals';
+  rivals.append(...[1, 2, 3, 4, 5].map((n) => new Option(n, n, n === 2, n === 2)));
+  rivals.onchange = () => { document.getElementById('sheet').hidden = true; net.deal(false); };
+  label.append(rivals);
   const make = (text, rigged, hint) => {
     const b = document.createElement('button');
     b.className = 'btn';
@@ -74,9 +85,10 @@ export function previewNet(onMessage) {
   let started = false;
   const start = (kept) => {
     if (kept?.game) {
-      Object.assign(room, kept);
+      Object.assign(room, kept, { botIds: new Set(kept.botIds) });
       room.game.rnd = Math.random;
-      n = room.players.length;
+      n = Date.now(); // new ids must not repeat the kept ones
+      rivals.value = String(Math.max(1, room.players.length - 1));
       room.broadcast();
     } else if (!started) net.deal(false);
     started = true;

@@ -1,5 +1,5 @@
 // The phone screen. It only ever receives this player's own cards from the table.
-import { HAND, RANKS, SUITS, rankOf, suitOf, isWild, valueKind, classify, isPure, pureCount, identicalPairs, checkWin, winningGroups, pullPure, netScore, cardScore, WRONG_PENALTY, DROP_PENALTY } from './rules.js';
+import { HAND, MAX_PLAYERS, RANKS, SUITS, rankOf, suitOf, isWild, valueKind, classify, isPure, pureCount, identicalPairs, checkWin, winningGroups, pullPure, netScore, cardScore, WRONG_PENALTY, DROP_PENALTY } from './rules.js';
 import { VOICE_RATE, VOICE_SECONDS, encodeVoice, toWav, pack, unpack } from './voice.js';
 import { PAGES, EXAMPLE_CUT, cardId } from './help.js';
 
@@ -26,6 +26,7 @@ const picked = new Set();  // selected cards
 let freshCard = null;
 let sheet = '';
 let shownResult = 0;
+let changing = 0; // the finished game after which the host went back to the player list
 let seenChat = null;
 const sendTo = new Set();  // who my messages go to; empty means everyone
 let rec = null;            // the voice note being recorded
@@ -310,7 +311,7 @@ function reconcile() {
 function update() {
   const g = S.game;
   const chat = chatNews();
-  if (!g) { if (chat) play('chat'); screen('lobby'); drawLobby(); return; }
+  if (!g || (g.over && changing === S.gameNo)) { if (chat) play('chat'); screen('lobby'); drawLobby(); return; }
   screen('table');
   reconcile();
   drawTable();
@@ -334,19 +335,29 @@ const canStart = () => S.hostId === S.you || !S.players.find((p) => p.id === S.h
 
 function drawLobby() {
   $('code').textContent = S.room;
+  const host = S.hostId === S.you;
   $('people').replaceChildren(...S.players.map((p) => {
     const li = el('li', p.online ? '' : 'off');
-    const tags = [p.id === S.you && 'you', p.id === S.hostId && 'host', !p.online && 'offline'].filter(Boolean);
+    const tags = [p.id === S.you && 'you', p.id === S.hostId && 'host', p.bot && 'computer', !p.online && 'offline'].filter(Boolean);
     li.append(el('b', '', p.name), el('small', '', tags.join(', ')));
-    if (!p.online && S.hostId === S.you) li.append(button('Remove', () => net.send({ t: 'remove', id: p.id }), 'btn small'));
+    if ((p.bot || !p.online) && host) {
+      const remove = button('Remove', () => net.send({ t: 'remove', id: p.id }), 'btn small');
+      remove.setAttribute('aria-label', `Remove ${p.name}`);
+      li.append(remove);
+    }
     return li;
   }));
   const ready = S.players.filter((p) => p.online).length;
+  $('addbot').hidden = !host;
+  $('addbot').disabled = S.players.length >= MAX_PLAYERS;
   $('deal').hidden = !canStart();
   $('deal').disabled = ready < 2;
-  $('lobbynote').textContent = ready < 2 ? 'Waiting for friends. Send them the link.'
+  $('lobbynote').textContent = ready < 2 ? `Send friends the link${host ? ', or add a computer player' : ''}.`
     : canStart() ? `${ready} players ready.` : `Waiting for ${nameOf(S.hostId)} to deal.`;
 }
+
+// nobody else at the table is a person
+const alone = () => S.players.every((p) => p.id === S.you || p.bot);
 
 const myTurn = () => !!S?.game && !S.game.over && S.game.turn === S.you && !S.game.out[S.you];
 
@@ -896,7 +907,10 @@ function leaveTable() {
 }
 function askLeave() {
   openSheet('leave', el('h2', '', 'Leave this table?'),
-    el('p', '', S.game && !S.game.over ? `The app plays your turns for 2.5 minutes, then drops you and you give the winner ${DROP_PENALTY} points.` : 'You can join again with the table code.'),
+    el('p', '', S.game && !S.game.over
+      ? alone() ? `The game waits for you. To come back, join with table code ${S.room}.`
+        : `The app plays your turns for 2.5 minutes, then drops you and you give the winner ${DROP_PENALTY} points.`
+      : 'You can join again with the table code.'),
     foot(button('Stay', closeSheet, 'btn gold'), button('Leave', leaveTable, 'btn danger')));
 }
 $('leave').onclick = () => (PREVIEW ? null : leaveTable());
@@ -913,7 +927,10 @@ function showResults() {
   const next = canStart()
     ? button('Deal next game', () => { closeSheet(); net.send({ t: 'start' }); }, 'btn gold')
     : el('span', '', `Waiting for ${nameOf(S.hostId)} to deal`);
-  parts.push(foot(button('See table', closeSheet), next));
+  const buttons = [button('See table', closeSheet), next];
+  // between games the host can add or remove computer players
+  if (S.hostId === S.you && !PREVIEW) buttons.splice(1, 0, button('Change players', () => { changing = S.gameNo; closeSheet(); update(); }));
+  parts.push(foot(...buttons));
   const keep = sheet === 'results' ? $('panel').scrollTop : 0;
   openSheet('results', ...parts);
   $('panel').scrollTop = keep;
@@ -997,7 +1014,7 @@ function fillTo() {
   };
   box.replaceChildren(el('span', '', 'To'),
     chip('Everyone', !sendTo.size, () => { sendTo.clear(); fillTo(); }),
-    ...S.players.filter((p) => p.id !== S.you).map((p) => chip(p.online ? p.name : `${p.name} (away)`, sendTo.has(p.id), () => {
+    ...S.players.filter((p) => p.id !== S.you && !p.bot).map((p) => chip(p.online ? p.name : `${p.name} (away)`, sendTo.has(p.id), () => {
       if (sendTo.has(p.id)) sendTo.delete(p.id); else sendTo.add(p.id);
       fillTo();
     })));
@@ -1326,6 +1343,8 @@ function enter(msg, from) {
   net.send({ ...msg, name });
 }
 $('create').onclick = () => enter({ t: 'create' }, $('create'));
+$('solo').onclick = () => enter({ t: 'create', computer: true }, $('solo'));
+$('addbot').onclick = () => net.send({ t: 'addbot' });
 $('join').onclick = () => {
   clearErrors();
   const room = $('joincode').value.trim().toUpperCase();
@@ -1349,7 +1368,7 @@ $('copy').onclick = () => {
 let lastSize = '';
 new ResizeObserver(() => {
   const size = `${$('hand').clientWidth}x${$('hand').clientHeight}`;
-  if (size !== lastSize && S?.game && !drag) { lastSize = size; placeNotes(); drawHand(); }
+  if (size !== lastSize && S?.game && !drag && $('hand').clientWidth) { lastSize = size; placeNotes(); drawHand(); }
 }).observe($('hand'));
 
 /* ---------- start ---------- */

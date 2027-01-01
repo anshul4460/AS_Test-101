@@ -66,6 +66,13 @@ A player dropped for being offline still pays value points to whoever holds valu
 
 **Totals** are the exact sums. Only card counts are rounded **(my call)**.
 
+## Computer players
+
+- The host can fill seats with computer players, up to the 6 in all. One person is enough to play.
+- They follow the same rules and score the same. Each sees only what a person in its seat would see: its own cards, the cut card, the open card and the last few moves.
+- They never declare unless the hand wins. They play at one level **(my call)**.
+- They wait while no person at the table is connected.
+
 ## Offline players
 
 - The app draws and throws for them.

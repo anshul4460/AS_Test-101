@@ -60,7 +60,7 @@ button:disabled{opacity:.38;cursor:default}
 #people li b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
 #people li small{color:var(--muted);font-size:14px;white-space:nowrap}
 #people li.off b{opacity:.6}
-#lobby #deal,#lobby #copy{width:min(340px,100%)}
+#lobby #deal,#lobby #copy,#lobby #addbot{width:min(340px,100%)}
 #linktext{font-size:13px;word-break:break-all;user-select:text;-webkit-user-select:text}
 
 /* table */
@@ -220,6 +220,7 @@ body.chatting #voicepill{display:none}
 #net{position:fixed;left:0;right:0;bottom:0;z-index:500;background:var(--red);text-align:center;padding:4px 4px calc(4px + env(safe-area-inset-bottom));font-weight:600}
 #previewbar{display:flex;gap:6px;align-items:center;justify-content:center;flex-wrap:wrap;padding:3px 8px;background:var(--gold);color:var(--ink);font-size:13px;font-weight:600}
 #previewbar .btn{min-height:30px;padding:0 10px;font-size:13px;background:var(--cream);border-color:var(--ink);color:var(--ink)}
+#previewbar select{min-height:30px;padding:0 4px;font:inherit;background:var(--cream);border:1px solid var(--ink);border-radius:8px;color:var(--ink)}
 
 @media (orientation:portrait){
   #bar{flex-wrap:wrap}
@@ -275,9 +276,12 @@ body.chatting #voicepill{display:none}
   .door{gap:8px}
   #toast{font-size:14px;padding:5px 12px}
   #people{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
-  #people li{flex-direction:column;align-items:flex-start;justify-content:center;gap:0;padding:4px 12px;line-height:1.2}
-  #people li b{flex:none;max-width:100%}
+  #people li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-content:center;column-gap:4px;padding:4px 8px 4px 12px;line-height:1.2}
+  #people li>b,#people li>small{grid-column:1}
   #people li small:empty{display:none}
+  /* Remove shrinks to a cross beside the name, so six players still fit */
+  #people li>.btn{grid-column:2;grid-row:1 / span 2;align-self:center;width:32px;padding:0;font-size:0}
+  #people li>.btn::before{content:"✕";font-size:15px}
 }
 @media (max-height:520px){
   .door{gap:6px;padding:10px 20px}

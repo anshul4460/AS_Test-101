@@ -1,11 +1,13 @@
 // A table: seats, the running game, the points grid, chat and the offline rules.
 // The server runs one of these per table; the preview runs one inside the browser.
-import { DROP_AFTER_MS, addToLedger } from './rules.js';
+import { MAX_PLAYERS, DROP_AFTER_MS, addToLedger } from './rules.js';
 import { newGame, draw, discard, declare, dropOffline, abandon, stillIn, view } from './game.js';
+import { takeFrom, finishTurn } from './bot.js';
 import { VOICE_RATE, VOICE_MAX } from './voice.js';
 
-export const MAX_PLAYERS = 6;
 export const EMOJI = ['👏', '😂', '😮', '😢', '🔥', '🤔'];
+// how long into its turn a computer player takes a card, then throws, so people can follow
+const BOT_TAKES_AT = 1000, BOT_THROWS_AT = 2000;
 const clean = (s, max) => String(s ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max);
 export const CLIPS_KEPT = 5; // voice notes held for each table
 const NOBODY = 'The player you chose is no longer at the table.';
@@ -18,6 +20,7 @@ export class Room {
     this.newId = newId || (() => Math.random().toString(36).slice(2, 14));
     this.players = [];
     this.names = {};
+    this.botIds = new Set();
     this.ledger = {};
     this.game = null;
     this.gameNo = 0;
@@ -40,9 +43,14 @@ export class Room {
       // someone who pressed Leave and comes back under the same name gets their seat and points back
       p = this.players.find((x) => x.left && x.name === n);
       if (!p) {
-        if (this.players.length >= MAX_PLAYERS) return { error: 'This table is full (6 players).' };
-        const gone = Object.keys(this.names).find((id) => this.names[id] === n && !this.find(id));
+        if (this.players.length >= MAX_PLAYERS) {
+          const ask = this.players.some((x) => x.bot) ? ' Ask the host to remove a computer player.' : '';
+          return { error: `This table is full (6 players).${ask}` };
+        }
+        // a name used before keeps its points, but never passes between a person and a computer player
+        const gone = Object.keys(this.names).find((id) => this.names[id] === n && !this.find(id) && this.botIds.has(id) === bot);
         p = { id: gone || this.newId(), token: this.newId() + this.newId(), name: n, bot };
+        if (bot) this.botIds.add(p.id);
         // two friends with the same name get a number
         for (let k = 2; !gone && Object.values(this.names).includes(p.name); k++) p.name = `${n.slice(0, 13)} ${k}`;
         this.players.push(p);
@@ -52,8 +60,18 @@ export class Room {
     p.left = false;
     p.online = true;
     p.offlineMs = 0;
-    if (!this.hostId) this.hostId = p.id;
+    if (!this.hostId && !p.bot) this.hostId = p.id;
     return { player: p };
+  }
+
+  // The host fills a seat with a computer player. One that joins mid-game is dealt in next time.
+  addBot(by) {
+    if (by !== this.hostId) return { error: `Only ${this.find(this.hostId)?.name || 'the host'} can add a computer player.` };
+    const taken = new Set(this.players.map((p) => p.name));
+    let n = 1;
+    while (taken.has(`Bot ${n}`)) n++;
+    const res = this.join({ name: `Bot ${n}`, bot: true });
+    return res.error ? res : { ok: true };
   }
 
   setOnline(id, online) {
@@ -77,6 +95,7 @@ export class Room {
     else if (m.t === 'voice') res = this.voice(p, m);
     else if (m.t === 'clip') { this.sendClip(p.id, m.n); return; }
     else if (m.t === 'remove') res = this.remove(id, m.id);
+    else if (m.t === 'addbot') res = this.addBot(id);
     else if (m.t === 'leave') res = this.leave(p);
     else return;
     if (res.error) this.send(id, { t: 'error', msg: res.error, ...(m.t === 'voice' && { voice: true }) });
@@ -166,7 +185,7 @@ export class Room {
 
   remove(by, id) {
     const p = this.find(id);
-    if (by !== this.hostId || !p || p.online) return { error: 'Only the host can remove someone who is offline.' };
+    if (by !== this.hostId || !p || (p.online && !p.bot)) return { error: 'Only the host can remove a computer player or someone who is offline.' };
     if (this.playing() && this.game.seats.includes(id)) return { error: 'Wait until this game ends.' };
     this.players = this.players.filter((x) => x !== p);
     return { ok: true };
@@ -211,12 +230,32 @@ export class Room {
     if (g.turnNo !== this.turnNo) { this.turnNo = g.turnNo; this.turnMs = 0; }
     this.turnMs += ms;
     const cur = this.find(g.turn);
-    if (!g.over && cur && (cur.bot || !cur.online) && this.turnMs >= (cur.bot ? 1500 : 4000)) {
+    if (!g.over && cur?.bot) {
+      if (this.botMove(g, cur.id)) changed = true;
+    } else if (!g.over && cur && !cur.online && this.turnMs >= 4000) {
       if (g.drawn === null) draw(g, cur.id, 'stock');
       discard(g, cur.id, g.drawn);
       changed = true;
     }
     if (changed) { this.book(); this.broadcast(); }
+  }
+
+  // One half of a computer player's turn, when it is time for it. It is handed the same
+  // view of the game as a person in that seat.
+  botMove(g, id) {
+    const taking = g.drawn === null;
+    if (this.turnMs < (taking ? BOT_TAKES_AT : BOT_THROWS_AT)) return false;
+    try {
+      if (taking) return !!draw(g, id, takeFrom(view(g, id))).ok || !!draw(g, id, 'stock').ok;
+      const move = finishTurn(view(g, id));
+      const res = move.declare ? declare(g, id, move.declare.finish, move.declare.groups) : discard(g, id, move.discard);
+      if (res.ok) return true;
+    } catch (err) {
+      console.error(err);
+    }
+    // a fault in the computer's thinking must not stop the game
+    if (g.drawn === null) draw(g, id, 'stock');
+    return !!discard(g, id, g.drawn).ok;
   }
 
   state(id) {
@@ -226,7 +265,7 @@ export class Room {
       you: id,
       hostId: this.hostId,
       gameNo: this.gameNo,
-      players: this.players.map((p) => ({ id: p.id, name: p.name, online: !!p.online })),
+      players: this.players.map((p) => ({ id: p.id, name: p.name, online: !!p.online, ...(p.bot && { bot: true }) })),
       names: this.names,
       ledger: this.ledger,
       chat: this.chat.filter((c) => reads(c, id)),

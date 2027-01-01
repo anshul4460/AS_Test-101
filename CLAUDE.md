@@ -9,7 +9,8 @@ A 21-card Paplu game for 2 to 6 players, each on their own phone. Part of the ow
 ## Working on it
 
 - `npm install`, `npm test`, `npm start` (port 3000 unless `PORT` is set). No build step.
-- `rules.js`, `game.js`, `room.js` and `voice.js` in `public/` are shared by the server and the browser.
+- `rules.js`, `game.js`, `room.js`, `bot.js` and `voice.js` in `public/` are shared by the server and the browser.
+- The computer player (`bot.js`) is given only `view()` of the game, never another hand or the deck. Keep it that way.
 - A new file in `public/` must also be added to `FILES` in `server.js`.
 - The in-game How to play guide is `public/help.js`. When a rule or score changes, update it and `RULES.md`. It reads most amounts from `rules.js`; the card values, rounding and offline rules are written out in words. `test/help.test.js` checks its examples.
 - Check screen changes on small phones (from 320x568) as well as larger ones.
@@ -26,6 +27,8 @@ Keep: all 21 cards in a semicircle that can be rearranged, with the neighbours g
 - For notes or docs only, put `[skip render]` in the commit message so nothing restarts.
 
 ## Where things stand (1 January 2027)
+
+Live from 1 January: computer players (owner asked for 2 to 6 player games against the computer). The practice preview has them too. Names (Bot 1), one difficulty level and the Change players button after a game were Claude's choices. In test games a computer-only table finishes in about 4 to 6 turns each, so an easier level may be wanted.
 
 Live code: put live on 31 December are the How to play guide, points wording in place of pay and owe, and the joker label spelled out ("All Sevens"), on top of the design refresh of 27 December, Paplu Up and Paplu Down as jokers, voice notes and the reconnect fix. Voice notes and sounds have been tested only in a simulated phone browser.
 
