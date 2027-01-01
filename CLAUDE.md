@@ -25,6 +25,8 @@ Keep: all 21 cards in a semicircle that can be rearranged, with the neighbours g
 
 - A push to `main` restarts the live server. Open tables, points and voice notes are lost, so tell the owner first.
 - For notes or docs only, put `[skip render]` in the commit message so nothing restarts.
+- After a deploy, look at the live page itself. On 1 January Render marked a deploy successful while the old version was still served 5 minutes later; an empty commit redeploy fixed it (cause not known).
+- The Claude cloud browser cannot open WebSockets, so it loads the home screen but cannot open a table. Test live play in another browser.
 
 ## Where things stand (1 January 2027)
 
